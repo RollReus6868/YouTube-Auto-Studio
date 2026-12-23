@@ -110,6 +110,13 @@ module.exports = [
     assert(mock.events.some((e) => e.type === 'drag' && e.mode === 'html5'))
   }],
 
+  ['so dem "(0)" doi thanh "(1)" trong luc keo (nhat ky that 8/11, 17/12): van nhan ra da keo dung cho, khong bao "Khong keo duoc"', async ({ page, urls, mock }) => {
+    const logs = []
+    const r = await run(page, urls, input(CHANNELS.late, { doChannel: false, position: 2 }), logs)
+    assert.equal(r.moved, true, logs.join('\n'))
+    assert.equal(publishes(mock)[0].sections[1], 'Danh sách phát đơn: Dark Bible Genesis (1)')
+  }],
+
   ['danh sach sap xep bang chuot (khong co HTML5): keo ≡ bang chuot that', async ({ page, urls, mock }) => {
     const r = await run(page, urls, input(CHANNELS.mouse, { doChannel: false, position: 2 }))
     assert.deepEqual(r.errors, [])

@@ -2,7 +2,7 @@
 //   xvfb-run -a node tests/flows/run.js gemini
 const assert = require('assert')
 const fs = require('fs')
-const { ask, imageOn, fullSizeUrl } = require('../../src/gemini-web')
+const { ask, imageOn, fullSizeUrl, withRetry, ERROR_TEXT_RE } = require('../../src/gemini-web')
 
 // dat bien the trang gia + hang cau tra loi, chay fn, luon tra ve mac dinh
 async function withMock(ctx, { flags = {}, queue = [] }, fn) {
@@ -195,5 +195,43 @@ module.exports = [
     assert.equal(fullSizeUrl('https://lh3.googleusercontent.com/gg/AbC-12_x=s1024-rj'), 'https://lh3.googleusercontent.com/gg/AbC-12_x=s0')
     assert.equal(fullSizeUrl('https://lh3.googleusercontent.com/gg/AbC'), 'https://lh3.googleusercontent.com/gg/AbC=s0')
     assert.equal(fullSizeUrl('http://127.0.0.1:5/gemini/__img/1.png'), 'http://127.0.0.1:5/gemini/__img/1.png')
+  }],
+  ['Gemini bao loi thay vi tra loi (that 20/12) -> GEMINI_ERROR, hoi lai trong chat moi thi duoc; mo ta that khong bi bat nham', async (ctx) => {
+    const ERR = 'I encountered an error doing what you asked. Could you try again?'
+    const seen = []
+    await withMock(ctx, { queue: [{ text: ERR }, { text: 'Đoạn quá ngắn' }, { text: ANSWER }] }, async (base) => {
+      const text = await withRetry(() => ask(ctx.page, { prompt: 'Viết mô tả', base, stableMs: 800, check: (t) => (t.length < 50 ? 'Gemini trả lời quá ngắn' : '') }),
+        { waits: [100, 100], onRetry: (e, n) => seen.push(`${n} ${e.code} ${e.message}`) })
+      assert.equal(text, ANSWER)
+      assert.equal(ctx.mock.server.geminiPrompts.length, 3)
+      assert.match(seen[0], /^2 GEMINI_ERROR .*encountered an error/)
+      assert.match(seen[1], /^3 GEMINI_ERROR .*quá ngắn: "Đoạn quá ngắn"/)
+    })
+    await withMock(ctx, { queue: [{ text: ERR }, { image: true }] }, async (base) => {
+      const r = await withRetry(() => imageOn(ctx.page, { prompt: 'Vẽ', dir: ctx.tmp, base, stableMs: 500 }), { waits: [100, 100] })
+      assert(fs.existsSync(r.file))
+    })
+    for (const t of ['Đã xảy ra lỗi. Vui lòng thử lại.', 'Something went wrong. Please try again.', 'Sorry, something went wrong. Please try your request again.']) assert(ERROR_TEXT_RE.test(t), t)
+    for (const t of ['In this video we study Job 42 and the God who restores.', 'Hôm nay chúng ta cùng tìm hiểu sách Gióp.']) assert(!ERROR_TEXT_RE.test(t), t)
+  }],
+  ['het luot / tu choi ve anh: khong hoi lai; treo khong ra chu: hoi lai mot lan', async (ctx) => {
+    await withMock(ctx, { queue: [{ error: 'limit' }] }, async (base) => {
+      await assert.rejects(withRetry(() => ask(ctx.page, { prompt: 'x', base, stableMs: 500 }), { waits: [10, 10] }), code('GEMINI_LIMIT'))
+      assert.equal(ctx.mock.server.geminiPrompts.length, 1)
+    })
+    await withMock(ctx, { queue: [{ text: 'Tôi không thể vẽ ảnh này.' }] }, async (base) => {
+      await assert.rejects(withRetry(() => imageOn(ctx.page, { prompt: 'x', dir: ctx.tmp, base, stableMs: 300 }), { waits: [10, 10] }), code('GEMINI_EMPTY'))
+      assert.equal(ctx.mock.server.geminiPrompts.length, 1)
+    })
+    await withMock(ctx, { queue: [{ text: 'muộn', hang: 20000 }, { text: ANSWER }] }, async (base) => {
+      assert.equal(await withRetry(() => ask(ctx.page, { prompt: 'x', base, stableMs: 500, timeoutMs: 6000 }), { waits: [10, 10] }), ANSWER)
+    })
+  }],
+  ['o nhap khong nhan chu lan dau (that 20/12: 0/3169) -> tu go lai bang cach khac', async (ctx) => {
+    await withMock(ctx, { flags: { dropInput: 1 }, queue: [{ text: ANSWER }] }, async (base) => {
+      const prompt = 'Dòng một "trích dẫn" 🎬\n\nDòng ba: ' + 'chữ '.repeat(300)
+      assert.equal(await ask(ctx.page, { prompt, base, stableMs: 800 }), ANSWER)
+      assert.equal(ctx.mock.server.geminiPrompts[0].replace(/\s+/g, ''), prompt.replace(/\s+/g, ''))
+    })
   }],
 ]

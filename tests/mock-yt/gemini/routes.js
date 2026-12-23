@@ -1,8 +1,8 @@
 // Trang Gemini gia (thay cho https://gemini.google.com): /gemini/app (chat moi), /gemini/app/<id> (sau khi gui).
 // Cau truc DOM chep theo trang that do ngay 11/11/2026 (xem app.html).
 // Bai kiem dieu khien qua may chu:
-//   server.geminiFlags = { signedOut, blockedDialog, consentFrame, discoveryTooltip, tooltipDelay, tooltipSticky, limit, slow: ms, pendingStuck, chunkMs, imageMs, blobImage }  (doc luc tai trang)
-//   server.geminiQueue = [{ text } | { image: true, text? } | { error: 'limit' | 'signin' }, ...]  (het hang -> echo)
+//   server.geminiFlags = { signedOut, blockedDialog, consentFrame, discoveryTooltip, tooltipDelay, tooltipSticky, limit, slow: ms, pendingStuck, chunkMs, imageMs, blobImage, dropInput: n }  (doc luc tai trang)
+//   server.geminiQueue = [{ text } | { image: true, text? } | { error: 'limit' | 'signin' } | { text, hang: ms }, ...]  (het hang -> echo)
 //   server.geminiPrompts: loi nhac trang da nhan; server.geminiImages[n]: byte anh gia thu n; server.geminiImgHits: [{ n, cookie }]
 const fs = require('fs')
 const path = require('path')

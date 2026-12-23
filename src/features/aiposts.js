@@ -126,7 +126,7 @@ module.exports = (ctx) => {
         posts = AI.parsePosts(await ctx.ai.text({ prompt, json: true, label: `bai-ai-${ch.name}`, shouldStop }), types)
         break
       } catch (e) {
-        if (attempt >= 1 || shouldStop() || HARD.includes(e.code) || /API key|hạn mức|model/i.test(e.message)) throw e
+        if (attempt >= 1 || shouldStop() || HARD.includes(e.code) || e.code === 'GEMINI_ERROR' || /API key|hạn mức|model/i.test(e.message)) throw e
         ctx.log('warn', `Kênh "${ch.name}": ${e.message} Thử lại một lần.`)
       }
     }

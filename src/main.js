@@ -531,6 +531,8 @@ async function describe(id, request) {
     const text = await ctx.ai.text({
       prompt: descriptionPrompt({ title: item.meta.title, name: item.name, notes: item.info.ghi_chu, channel: store.settings.channel, language: (store.presetFor({ info: item.info }).optimize || {}).language || '', current: item.info.mo_ta, script, request }),
       label: `mo-ta-${item.name || id}`, shouldStop: () => draftToken !== token,
+      // mo ta that dai 570+ ky tu, duoi 130 la cau bao loi / tu choi (tru khi nguoi dung tu xin mo ta ngan)
+      minChars: /ngắn gọn|thật ngắn|(một|1|2|hai) câu|\bshort\b|(dưới|tối đa|không quá) \d{1,3} (ký tự|chữ|từ)/i.test(request) ? 0 : 130,
     })
     if (draftToken !== token) return
     state.draft = { id, text: text.replace(/[<>]/g, ''), loading: false, error: '', code: '', script: file, request, via }

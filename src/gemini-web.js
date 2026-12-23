@@ -9,7 +9,9 @@
 //   gw.open() / gw.status() / gw.close()
 //
 // Loi nem ra: Error (message tieng Viet) co code GEMINI_SIGNIN | GEMINI_LIMIT | GEMINI_BLOCKED |
-// GEMINI_TIMEOUT | GEMINI_EMPTY | GEMINI_STOPPED.
+// GEMINI_TIMEOUT | GEMINI_EMPTY | GEMINI_ERROR | GEMINI_STOPPED.
+// GEMINI_ERROR: Gemini chi tra loi mot cau bao loi ("I encountered an error doing what you asked...") hoac cau tra loi khong
+// dat o.check -> dich vu tu hoi lai trong chat moi (toi da RETRIES lan) truoc khi bao loi.
 //
 // Phan "chay mot yeu cau tren mot Page" (askOn, imageOn) tach rieng de kiem bang tests/flows/gemini.test.js
 // voi trang Gemini gia (tests/mock-yt/gemini).
@@ -21,12 +23,16 @@ const TITLE = 'Gemini · YT Auto Studio'
 const geminiBase = () => String(process.env.YA_GEMINI_BASE || 'https://gemini.google.com').replace(/\/+$/, '')
 
 const fail = (code, message) => Object.assign(new Error(message), { code })
-const CODES = ['GEMINI_SIGNIN', 'GEMINI_LIMIT', 'GEMINI_BLOCKED', 'GEMINI_TIMEOUT', 'GEMINI_EMPTY', 'GEMINI_STOPPED']
+const CODES = ['GEMINI_SIGNIN', 'GEMINI_LIMIT', 'GEMINI_BLOCKED', 'GEMINI_TIMEOUT', 'GEMINI_EMPTY', 'GEMINI_ERROR', 'GEMINI_STOPPED']
 
 // Chu Gemini bao het luot / chua dang nhap (chi xet cau tra loi ngan, de bai viet co chu "limit" khong bi bat nham)
 const LIMIT_RE = /reached (your|the) [^.\n]{0,60}limit|limit (has been |was )?reached|you('|’)ve hit (your|the) [^.\n]{0,40}limit|đ(ã|a) đạt (đến |tới )?(giới hạn|hạn mức)|hết lượt|hết hạn mức/i
 const SIGNIN_TEXT_RE = /are you signed in\?|can('|’)t seem to create any|bạn đã đăng nhập chưa/i
 const SHORT = 1500
+// Cau bao loi cua chinh Gemini (that 20/12/2026: "I encountered an error doing what you asked. Could you try again?", 65 ky tu).
+// Chi xet cau tra loi rat ngan de bai viet that khong bi bat nham.
+const ERROR_TEXT_RE = /encountered an error|something went wrong|an error occurred|having (a hard time|trouble)|(can('|’)t|couldn('|’)t|unable to) (complete|fulfill|process|do) (that|this|your)|(please |could you )?try (that |this |it )?again( later)?[.?!]|(đã )?(xảy ra|gặp) (lỗi|sự cố|trục trặc)|vui lòng thử lại|bạn (có thể )?thử lại|(se produjo|ocurrió|encontré) un error/i
+const ERROR_MAX = 300
 
 // O nhap: Quill (rich-textarea > div.ql-editor). div.ql-clipboard cung contenteditable nhung KHONG phai o nhap.
 const INPUT_SELECTORS = [
@@ -313,7 +319,8 @@ async function typePrompt(page, sel, prompt, o) {
   const T = { selector: sel }
   const want = strip(prompt)
   const got = () => page.eval((s) => { const el = document.querySelector(s); return el ? el.textContent : '' }, sel).catch(() => '')
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const TRIES = 4
+  for (let attempt = 0; attempt < TRIES; attempt++) {
     checkStop(stopIf)
     // khung hoi dong y / goi y co the hien sau khi o nhap da hien (loi 0.7.0: go vao o bi khung consent che -> nhan 0 ky tu)
     const s = await scan(page)
@@ -321,7 +328,10 @@ async function typePrompt(page, sel, prompt, o) {
     await page.click(T, { after: 150 })
     await page.eval((x) => window.__ya.focus(x), T)
     await page.eval(() => window.__ya.selectAll())
-    await page.wc.insertText(String(prompt))
+    // cach thu nhat: insertText cua Electron. O khong nhan chu nao (that 25/11, 20/12/2026: nhan 0/3169, khung vua doi trang nen
+    // chua co tieu diem ban phim) -> cac lan sau xen ke execCommand('insertText') chay ngay trong trang.
+    if (attempt % 2 === 0) await page.wc.insertText(String(prompt))
+    else await page.eval((s, t) => { const el = document.querySelector(s); if (!el) return false; el.focus(); return document.execCommand('insertText', false, t) }, sel, String(prompt)).catch(() => {})
     // Loi nhac dai (kich ban hang chuc nghin ky tu) co the vao o rat cham (may cham / Quill): KHONG go lai khi o con
     // dang nhan chu (lan go truoc chua xong se chen them -> chu bi doi). Cho toi khi khop, hoac o dung yen 1,5 giay.
     const end = Date.now() + 8000 + Math.min(60000, prompt.length * 2)
@@ -338,7 +348,8 @@ async function typePrompt(page, sel, prompt, o) {
       if (have.length !== prev) { prev = have.length; still = Date.now() } else if (Date.now() - still > 1500) break
       await sleep(200)
     }
-    if (attempt) throw fail('GEMINI_BLOCKED', `Ô nhập của Gemini không nhận đủ lời nhắc (nhận ${have.length}/${want.length} ký tự không kể khoảng trắng).`)
+    if (attempt < TRIES - 1) { await sleep(700 * (attempt + 1)); if (page.wc.focus && !have) page.wc.focus() }
+    else throw fail('GEMINI_BLOCKED', `Ô nhập của Gemini không nhận đủ lời nhắc (nhận ${have.length}/${want.length} ký tự không kể khoảng trắng).`)
   }
 }
 
@@ -380,7 +391,7 @@ async function waitAnswer(page, before, { stopIf, clock, stableMs, emptyMs, mode
     }
     if (Date.now() > clock.deadline) {
       if (s && s.stop) await page.eval(geminiPressStop).catch(() => {})
-      throw fail('GEMINI_TIMEOUT', `Gemini trả lời quá lâu${s && s.text ? ` (mới có ${s.text.length} ký tự)` : ''}.`)
+      throw Object.assign(fail('GEMINI_TIMEOUT', `Gemini trả lời quá lâu${s && s.text ? ` (mới có ${s.text.length} ký tự)` : ''}.`), { silent: !(s && (s.text.trim() || s.images.length)) })
     }
     s = await scan(page)
     if (s) {
@@ -412,12 +423,13 @@ function answerError(s, mode) {
   const t = s.text.trim()
   if (t.length < SHORT && LIMIT_RE.test(t)) return fail('GEMINI_LIMIT', `Gemini báo hết lượt: "${cut(t)}"`)
   if (t.length < SHORT && SIGNIN_TEXT_RE.test(t)) return fail('GEMINI_SIGNIN', `Gemini cần đăng nhập Google để ${mode === 'image' ? 'tạo ảnh' : 'trả lời'}: "${cut(t)}"`)
+  if (t && t.length < ERROR_MAX && ERROR_TEXT_RE.test(t)) return fail('GEMINI_ERROR', `Gemini báo lỗi thay vì trả lời: "${cut(t)}"`)
   return null
 }
 
 // Mot yeu cau viet chu tren page (cua so / khung bat ky dang dung phien Google can dung)
 // waitUserMs / onWaitUser: Gemini hien hop thoai can nguoi dung tu chon (dong y, xac nhan...) -> bao va cho (xem clearWay)
-async function askOn(page, { prompt, base = geminiBase(), shouldStop, timeoutMs = 180000, stableMs = 2500, emptyMs = 15000, mode = 'text', waitUserMs = 0, onWaitUser, onUserDone, where } = {}) {
+async function askOn(page, { prompt, base = geminiBase(), shouldStop, timeoutMs = 240000, stableMs = 2500, emptyMs = 15000, mode = 'text', waitUserMs = 0, onWaitUser, onUserDone, where } = {}) {
   const stopIf = () => !!(shouldStop && shouldStop())
   prompt = String(prompt || '')
   if (!prompt.trim()) throw fail('GEMINI_EMPTY', 'Lời nhắc cho Gemini trống.')
@@ -436,6 +448,8 @@ async function ask(page, opts) {
   const s = await askOn(page, opts)
   const text = s.text.trim()
   if (!text) throw fail('GEMINI_EMPTY', 'Gemini trả lời rỗng.')
+  const why = opts.check ? opts.check(text) : '' // chuoi = ly do cau tra loi khong dung duoc
+  if (why) throw fail('GEMINI_ERROR', `${why}: "${cut(text)}"`)
   return text
 }
 
@@ -507,23 +521,37 @@ async function imageBytes(page, src) {
 }
 
 // Mot yeu cau ve anh tren page -> luu vao dir
-async function imageOn(page, { prompt, dir, base = geminiBase(), shouldStop, timeoutMs = 240000, stableMs = 2500, emptyMs = 15000, waitUserMs = 0, onWaitUser, onUserDone, where } = {}) {
+async function imageOn(page, { prompt, dir, base = geminiBase(), shouldStop, timeoutMs = 360000, stableMs = 2500, emptyMs = 15000, waitUserMs = 0, onWaitUser, onUserDone, where } = {}) {
   if (!dir) throw new Error('Thiếu thư mục lưu ảnh.')
   const s = await askOn(page, { prompt, base, shouldStop, timeoutMs, stableMs, emptyMs, mode: 'image', waitUserMs, onWaitUser, onUserDone, where })
   if (!s.images.length) {
     const t = s.text.trim()
     if (SIGNIN_TEXT_RE.test(t)) throw fail('GEMINI_SIGNIN', `Gemini cần đăng nhập Google để tạo ảnh: "${cut(t)}"`)
-    throw fail('GEMINI_EMPTY', t ? `Gemini không tạo ảnh mà trả lời: "${cut(t)}"` : 'Gemini không trả về ảnh nào.')
+    throw Object.assign(fail('GEMINI_EMPTY', t ? `Gemini không tạo ảnh mà trả lời: "${cut(t)}"` : 'Gemini không trả về ảnh nào.'), { retry: !t })
   }
   let got
   try { got = await imageBytes(page, s.images[0].src) } catch (e) {
-    throw fail('GEMINI_EMPTY', `Không tải được ảnh Gemini đã tạo (${e.message}).`)
+    throw Object.assign(fail('GEMINI_EMPTY', `Không tải được ảnh Gemini đã tạo (${e.message}).`), { retry: false })
   }
   const mime = EXT[got.mime] ? got.mime : 'image/png'
   fs.mkdirSync(dir, { recursive: true })
   const file = path.join(dir, `gemini-${new Date().toISOString().replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 6)}.${EXT[mime]}`)
   fs.writeFileSync(file, got.buf)
   return { file, mime }
+}
+
+// Hoi lai trong chat moi khi Gemini tu bao loi / tra loi khong dung duoc / rong (toi da 3 lan), hoac treo het gio ma chua
+// hien chu nao (1 lan). Het luot, chua dang nhap, hop thoai chan, nguoi dung dung: khong hoi lai.
+async function withRetry(fn, { stopIf = () => false, waits = [4000, 12000], onRetry } = {}) {
+  for (let n = 1; ; n++) {
+    try { return await fn() } catch (e) {
+      const again = (e.code === 'GEMINI_ERROR' && n <= waits.length) || (e.code === 'GEMINI_EMPTY' && e.retry !== false && n === 1) || (e.code === 'GEMINI_TIMEOUT' && e.silent && n === 1)
+      if (!again || stopIf()) throw e
+      if (onRetry) onRetry(e, n + 1)
+      for (const end = Date.now() + (waits[n - 1] || 0); Date.now() < end && !stopIf();) await sleep(250)
+      checkStop(stopIf)
+    }
+  }
 }
 
 // ---- dich vu dung chung (cua so rieng) ---------------------------------------------------
@@ -637,8 +665,12 @@ function createGeminiWeb(ctx, opts = {}) {
         onWaitUser, onUserDone, where: pane ? 'khung trình duyệt bên phải' : 'cửa sổ Gemini vừa mở', ...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}),
       }
       try {
-        if (kind === 'image') return await imageOn(page, { ...common, prompt: o.prompt, dir: o.dir || ctx.logFile(path.join('ai-posts', 'anh')) })
-        return await ask(page, { ...common, prompt: o.prompt })
+        return await withRetry(() => (kind === 'image'
+          ? imageOn(page, { ...common, prompt: o.prompt, dir: o.dir || ctx.logFile(path.join('ai-posts', 'anh')) })
+          : ask(page, { ...common, prompt: o.prompt, check: o.check })), {
+          stopIf, waits: opts.retryWaits,
+          onRetry: (e, n) => ctx.log('warn', `Gemini (trình duyệt):${what} ${e.message} Hỏi lại trong cuộc trò chuyện mới (lần ${n}).`),
+        })
       } catch (e0) {
         const e = norm(e0)
         // chup trang luc loi truoc khi khung tra ve Studio
@@ -731,4 +763,4 @@ function createGeminiWeb(ctx, opts = {}) {
   return gw
 }
 
-module.exports = { createGeminiWeb, askOn, imageOn, ask, fullSizeUrl, geminiScan, geminiDismiss, LIMIT_RE, SIGNIN_TEXT_RE, TITLE }
+module.exports = { withRetry, ERROR_TEXT_RE, createGeminiWeb, askOn, imageOn, ask, fullSizeUrl, geminiScan, geminiDismiss, LIMIT_RE, SIGNIN_TEXT_RE, TITLE }

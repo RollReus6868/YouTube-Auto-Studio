@@ -41,14 +41,15 @@ const ymd = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())
     await call('set_video_dir', root)
     await waitFor(async () => (await st()).scan.videos.length === 1, 'quet video')
     const vid = (await st()).scan.videos[0].id
-    const DESC = 'Đoạn mở đầu về bí ẩn tập 7.\n\nĐoạn hai kể chuyện.\n\n#bian #tap7'
-    srv.geminiQueue = [{ text: DESC }]
+    const DESC = 'Đoạn mở đầu về bí ẩn tập 7: chuyện gì đã xảy ra trong khu rừng mà không ai dám nhắc lại?\n\nĐoạn hai kể chuyện: ba người đi vào, một người trở ra, và lời kể của họ không khớp nhau.\n\n#bian #tap7'
+    // lan dau Gemini tra loi bang cau bao loi (that 20/12/2026) -> tool tu hoi lai, khong lay cau do lam mo ta
+    srv.geminiQueue = [{ text: 'I encountered an error doing what you asked. Could you try again?' }, { text: DESC }]
     await call('describe', { id: vid, request: 'Giọng ấm áp' })
     await waitFor(async () => { const d = (await st()).draft; return d && !d.loading }, 'gemini viet mo ta')
     let d = (await st()).draft
     assert.equal(d.error, '', d.error)
     assert.equal(d.text, DESC, 'mo ta doc dung tu trang Gemini (nhieu doan)')
-    assert.equal(srv.geminiPrompts.length, 1)
+    assert.equal(srv.geminiPrompts.length, 2)
     assert(srv.geminiPrompts[0].includes('Bí ẩn tập 7') && srv.geminiPrompts[0].includes('Giọng ấm áp'), srv.geminiPrompts[0])
     // chay trong khung ben phai (khong mo cua so rieng), xong tra khung lai
     assert.equal((await st()).studio.job, '', 'da nha khung Studio')

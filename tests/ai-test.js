@@ -48,6 +48,18 @@ function fakeApi({ text = '{"ok":1}', fail = null } = {}) {
   return a
 }
 
+test('trinh duyet: gui kem ham kiem cau tra loi (JSON hong, qua ngan) de dich vu hoi lai (loi that 20/12)', async () => {
+  const web = fakeWeb({ reply: '{"posts":[]}' })
+  const ai = createAi(makeCtx({ web }))
+  await ai.text({ prompt: 'x', json: true })
+  const c = web.asks[0].check
+  assert.match(c('I encountered an error doing what you asked.'), /JSON/)
+  assert.equal(c('Đây: ```json\n{"posts":[]}\n```'), '')
+  await ai.text({ prompt: 'x', minChars: 130 })
+  assert.match(web.asks[1].check('Xin lỗi, tôi không làm được.'), /quá ngắn/)
+  assert.equal(web.asks[1].check('a'.repeat(130)), '')
+})
+
 test('extractJson: khoi ```json, chu thua, ngoac trong chuoi, mang', () => {
   assert.equal(extractJson('Sure!\n```json\n{"a":"}"}\n```\nBye [x]'), '{"a":"}"}')
   assert.equal(extractJson('Đây: {"posts":[{"t":"[1]"}]} xong {nhé}'), '{"posts":[{"t":"[1]"}]}')

@@ -213,6 +213,26 @@ const readError = (page) => page.eval((s, re) => {
   return ''
 }, SEL.error, UP_ERROR.source).catch(() => '')
 
+// Hop thoai tai len co dang mo khong, dang o buoc nao (test-id cua nut buoc: DETAILS, VIDEO_ELEMENTS, CHECKS, REVIEW...)
+const dialogState = (page) => page.eval(() => {
+  const ya = window.__ya
+  const badges = ya.all(document, 'ytcp-uploads-dialog [id^="step-badge-"]').filter(ya.visible)
+  const on = badges.find((b) => b.hasAttribute('active') || b.getAttribute('aria-selected') === 'true')
+  return { open: badges.length > 0, step: on ? on.getAttribute('test-id') || '' : '' }
+})
+// Trong thanh "Đang tải lên 1/1" (HTML that 21/12/2026: ytcp-multi-progress-monitor ul#progress-list > li > button
+// "Chỉnh sửa video <ten tep>"): danh dau nut mo lai video dang dang. Nhieu video thi phai trung ten. KHONG bam nut Huy.
+function markMini(names) {
+  const ya = window.__ya
+  const items = ya.all(document, 'ytcp-multi-progress-monitor #progress-list li')
+    .map((li) => [...li.children].find((x) => x.tagName === 'BUTTON')).filter((b) => b && ya.visible(b))
+  const hit = items.find((b) => { const t = ya.norm((b.getAttribute('aria-label') || '') + ' ' + b.textContent); return names.some((n) => n && t.includes(n)) })
+  const btn = hit || (items.length === 1 ? items[0] : null)
+  if (!btn) return ''
+  btn.setAttribute('data-ya', 'mini-edit')
+  return '[data-ya="mini-edit"]'
+}
+
 // Buoc dang hien cua hop thoai: ten the cac buoc (ytcp-uploads-details, -video-elements, -checks, -review...) dang hien
 const stepPrint = (page) => page.eval(() => {
   const d = window.__ya.all(document, 'ytcp-uploads-dialog')[0]
@@ -308,20 +328,60 @@ async function upload(page, job, { urls, log = () => {}, onStep = () => {}, onPr
   const step = async (key, name, fn) => {
     onStep(key)
     await userVerify()
+    if (phase) await ensureDialog()
     try { return await page.run(name, fn) } catch (e) {
       if (page.shouldStop() || e.noDraft) throw e
-      // loi vi hop thoai xac minh che: cho nguoi dung xac minh roi lam lai buoc nay mot lan
-      if (!(await userVerify())) throw e
+      // loi vi hop thoai xac minh che (cho nguoi dung xac minh), hoac hop thoai tai len vua bi dong / sang buoc khac:
+      // mo lai roi lam lai buoc nay mot lan
+      if (!(await userVerify()) && !(phase && (await ensureDialog()))) throw e
       return page.run(name, fn)
     }
   }
+  // Hop thoai tai len bi thu nho (Esc, bam X...) -> bam lai video trong thanh "Đang tải lên 1/1" (loi that 21-23/12/2026);
+  // nguoi dung bam sang buoc khac -> quay ve buoc dang lam. phase: 'DETAILS' | 'REVIEW' | '' (khong kiem). Tra ve true neu da
+  // phai mo lai / chuyen buoc.
+  let phase = ''
+  let reopened = 0
+  const ensureDialog = async () => {
+    const st = await dialogState(page).catch(() => null)
+    if (!st) return false
+    let acted = false
+    if (!st.open) {
+      if (/\/video\/[\w-]{11}\/edit/.test(page.url()) || reopened >= 6) return false
+      const btn = await page.eval(markMini, [path.basename(job.file), path.basename(job.file, path.extname(job.file)), job.title].map(norm)).catch(() => '')
+      if (!btn) return false
+      reopened++
+      warn(`Hộp thoại tải lên bị đóng giữa chừng (video vẫn đang tải): tool mở lại để làm tiếp${reopened === 1 ? '. Khi tool đang chạy, đừng bấm vào khung Studio' : ''}.`)
+      await page.click({ selector: btn })
+      if (!(await poll(page, async () => (await dialogState(page)).open, 15000))) return false
+      await sleep(800)
+      acted = true
+    }
+    if (phase) {
+      const now = await dialogState(page)
+      if (now.step && now.step !== phase) {
+        const badge = inD({ selector: `[id^="step-badge-"][test-id="${phase}"]` })
+        if (await page.has(badge)) {
+          log('info', `Hộp thoại tải lên đang ở bước khác: quay lại bước "${phase === 'DETAILS' ? 'Chi tiết' : 'Chế độ hiển thị'}".`)
+          await page.click(badge)
+          await poll(page, async () => (await dialogState(page)).step === phase, 8000)
+          await sleep(500)
+          acted = true
+        }
+      }
+    }
+    // mo lai thi "Hien them" co the da thu gon
+    if (acted && phase === 'DETAILS' && moreOpen && !(await opt._t.opened(page))) await openMore(page).catch(() => {})
+    return acted
+  }
+  let moreOpen = false
   const shot = (name) => (page.snapshot ? page.snapshot(`dang-video-${name}`).catch(() => '') : '')
   // muc tuy chon: loi -> canh bao + anh trang, dong menu / hop thoai dang mo, lam tiep
   const soft = async (key, name, fn, what) => {
     try { await step(key, name, fn); return true } catch (e) {
       if (page.shouldStop()) throw e
       await shot(name.replace(/[^\p{L}\w]+/gu, '-'))
-      await page.press('Escape').catch(() => {})
+      await opt._t.closePopup(page) // chi Esc khi co menu / lich dang mo: Esc luc khac se dong hop thoai tai len
       await sleep(300)
       // trinh chinh man hinh ket thuc con mo: Huy thay doi
       const es = { ...O.esCancel, within: { selector: SEL.esDialog, hidden: true } }
@@ -462,11 +522,38 @@ async function upload(page, job, { urls, log = () => {}, onStep = () => {}, onPr
     const done = !running(await readLabel(page, SEL.progressOut))
     throw noDraft(new StepError(`Studio đã tự chuyển sang trang Chi tiết video giữa lúc tải lên (https://youtu.be/${vid}). ${done ? 'Tool đã giữ trang cho video tải xong' : 'Video chưa tải xong'}, nhưng chưa chọn được chế độ hiển thị: video đang nằm trong Studio (trang Nội dung) ở dạng nháp. Vào Studio chọn chế độ hiển thị cho video này, đừng đăng lại.`, page.step))
   }
+  // Mot buoc bat buoc bi loi ma video van dang tai: giu trang cho tai xong (doi trang / doi kenh ngay la mat video, loi that
+  // 23/12/2026: bo do o 30%). true = video da tai xong.
+  const holdRest = async () => {
+    const both = async () => (await readProgress(page)) || (await readLabel(page, SEL.progressOut))
+    const live = (l) => ['uploading', 'finishing'].includes(uploadPhase(l).phase)
+    let label = await both()
+    if (!live(label)) return uploadPhase(label).phase === 'uploaded'
+    log('warn', `Đăng video bị lỗi ở một bước nhưng video vẫn đang tải lên (${Math.max(lastPct, 0)}%): tool giữ trang cho tới khi tải xong để không mất video. Bấm Dừng hai lần nếu muốn bỏ.`)
+    let last = ''
+    let since = Date.now()
+    let blank = 0
+    for (;;) {
+      await sleep(2000)
+      if (page.shouldStop()) return false
+      label = await both()
+      const p = uploadPhase(label)
+      if (p.phase === 'uploaded') { report(100); return true }
+      if (p.phase === 'error') return false
+      if (p.phase === 'uploading') { report(p.pct); logSpeed(p.pct, label) }
+      if (!live(label)) { if (++blank >= 5) return lastPct >= 95; continue }
+      blank = 0
+      if (label !== last) { last = label; since = Date.now() }
+      if (Date.now() - since > 10 * 60e3) return false
+    }
+  }
+  let restore = null
   const dialogGone = async () => {
     const there = await page.eval((s) => window.__ya.all(document, s).length > 0, 'ytcp-uploads-dialog #title-textarea, ytcp-uploads-dialog ytcp-uploads-review, ytcp-uploads-dialog #done-button').catch(() => true)
     if (there) { goneSince = 0; return }
     goneSince = goneSince || Date.now()
     if (Date.now() - goneSince < 3000) return
+    if (restore && (await restore())) { goneSince = 0; return }
     await holdMovedUpload()
     throw new StepError(`Hộp thoại tải lên của Studio đã biến mất khi video mới tải được ${Math.max(lastPct, 0)}% (trang Studio bị tải lại hoặc chuyển trang, hoặc hộp thoại bị đóng). Video dừng ở dạng bản nháp: xoá bản nháp trong trang Nội dung rồi đăng lại.`, page.step)
   }
@@ -476,7 +563,7 @@ async function upload(page, job, { urls, log = () => {}, onStep = () => {}, onPr
       await chooseFile(SETTLE[Math.min(attempt, SETTLE.length - 1)])
       chosen = true
       const r = await waitDetails()
-      if (r === 'ok') { unguard = guardUpload(page, log); break }
+      if (r === 'ok') { unguard = guardUpload(page, log); phase = 'DETAILS'; break }
       const [kind] = r.split(':', 1)
       const text = r.slice(kind.length + 1)
       if (kind === 'err') throw new StepError(`YouTube báo: ${text}`, page.step)
@@ -605,6 +692,7 @@ async function upload(page, job, { urls, log = () => {}, onStep = () => {}, onPr
 
     // ---- Hien them -> cac muc nang cao theo mau ----
     const more = await soft('more', 'Hiện thêm', () => openMore(page))
+    moreOpen = !!more
     if (more) {
       c.lang = (await page.has(inD(O.english))) ? 'en' : 'vi'
       if (c.lang === 'en') log('info', 'YouTube Studio của tài khoản này đang dùng tiếng Anh.')
@@ -659,9 +747,11 @@ async function upload(page, job, { urls, log = () => {}, onStep = () => {}, onPr
         'Chưa gửi được "Mức độ phù hợp để chạy quảng cáo" (Không chứa nội dung nào ở trên)')
       adRating = ok ? 'none' : 'failed'
     }
+    phase = ''
     await step('visibility', 'Tới bước Chế độ hiển thị', async () => {
       const vis = inD({ selector: SEL.vis })
-      for (let i = 0; i < 10 && !(await page.has(vis)); i++) {
+      for (let i = 0; i < 12 && !(await page.has(vis)); i++) {
+        await ensureDialog()
         await atMonetization()
         await atSuitability()
         await atElements()
@@ -694,20 +784,30 @@ async function upload(page, job, { urls, log = () => {}, onStep = () => {}, onPr
       return want && ok
     }
     let premiere = false
-    if (at) {
-      await step('schedule', `Lên lịch ${at.toLocaleString('vi-VN')}`, () => setSchedule(page, at))
-      // "Dat lam video Cong chieu" trong khung Len lich
-      premiere = await premiereBox(LABELS.schedulePremiere, !!job.schedulePremiere, 'schedule')
-      // doc lai ngay gio dang hien truoc khi bam Len lich: sai thi bao loi, khong luu
-      await step('schedule', 'Kiểm tra ngày giờ lên lịch', () => checkSchedule(page, at))
-    } else {
-      const lab = { public: LABELS.public, unlisted: LABELS.unlisted, private: LABELS.private }[job.privacy] || LABELS.private
-      await step('visibility', `Chế độ hiển thị: ${lab.text}`, async () => {
-        try { await pickRadio(page, inD(lab)) } catch (e) { throw new StepError(`Không chọn được chế độ hiển thị "${lab.text}": ${e.message}`, page.step) }
-      })
-      // "Dat o che do Cong chieu ngay" (chi co duoi Cong khai)
-      if (job.premiere && job.privacy !== 'public') warn(`Bỏ qua "${LABELS.instantPremiere.text}": chỉ dùng được với chế độ Công khai.`)
-      else if (job.privacy === 'public') premiere = await premiereBox(LABELS.instantPremiere, !!job.premiere, 'visibility')
+    const applyVisibility = async () => {
+      if (at) {
+        await step('schedule', `Lên lịch ${at.toLocaleString('vi-VN')}`, () => setSchedule(page, at))
+        // "Dat lam video Cong chieu" trong khung Len lich
+        premiere = await premiereBox(LABELS.schedulePremiere, !!job.schedulePremiere, 'schedule')
+        // doc lai ngay gio dang hien truoc khi bam Len lich: sai thi bao loi, khong luu
+        await step('schedule', 'Kiểm tra ngày giờ lên lịch', () => checkSchedule(page, at))
+      } else {
+        const lab = { public: LABELS.public, unlisted: LABELS.unlisted, private: LABELS.private }[job.privacy] || LABELS.private
+        await step('visibility', `Chế độ hiển thị: ${lab.text}`, async () => {
+          try { await pickRadio(page, inD(lab)) } catch (e) { throw new StepError(`Không chọn được chế độ hiển thị "${lab.text}": ${e.message}`, page.step) }
+        })
+        // "Dat o che do Cong chieu ngay" (chi co duoi Cong khai)
+        if (job.premiere && job.privacy !== 'public') warn(`Bỏ qua "${LABELS.instantPremiere.text}": chỉ dùng được với chế độ Công khai.`)
+        else if (job.privacy === 'public') premiere = await premiereBox(LABELS.instantPremiere, !!job.premiere, 'visibility')
+      }
+    }
+    phase = 'REVIEW'
+    await applyVisibility()
+    phase = ''
+    // hop thoai bi dong luc cho tai / truoc khi Luu: mo lai, dat lai che do hien thi (Studio co the khong nho)
+    restore = async () => {
+      phase = 'REVIEW'
+      try { if (!(await ensureDialog())) return false; await applyVisibility(); return true } finally { phase = '' }
     }
 
     // ---- 6. cho tai len 100% (Studio cho bam Luu som, nhung dong hop thoai khi dang tai thi kho theo doi) ----
@@ -737,8 +837,8 @@ async function upload(page, job, { urls, log = () => {}, onStep = () => {}, onPr
           if (Date.now() - noLabelSince > 8000) { log('warn', 'Không đọc được tiến độ tải lên trong hộp thoại: bấm Lưu rồi theo dõi tiến độ ở trang.'); break }
         } else noLabelSince = 0
         if (p.pct !== null && p.pct !== last) { last = p.pct; lastChange = Date.now() }
-        if (Date.now() - lastChange > 10 * 60e3) throw new StepError(`Tải lên đứng yên quá 10 phút ở ${last}%.`, page.step)
-        if (Date.now() > limit) throw new StepError(`Tải lên quá lâu (đang ${last}%).`, page.step)
+        if (Date.now() - lastChange > 10 * 60e3) throw Object.assign(new StepError(`Tải lên đứng yên quá 10 phút ở ${last}%.`, page.step), { noHold: true })
+        if (Date.now() > limit) throw Object.assign(new StepError(`Tải lên quá lâu (đang ${last}%).`, page.step), { noHold: true })
         await sleep(2000)
       }
       if (reached) report(100)
@@ -780,7 +880,7 @@ async function upload(page, job, { urls, log = () => {}, onStep = () => {}, onPr
         if (await page.has(LABELS.shareClose)) await page.click(LABELS.shareClose).catch(() => {})
       }
     })
-    if (!id) throw new StepError('Đã lưu nhưng không đọc được mã video. Hãy xem trang Nội dung của kênh trước khi đăng lại.', 'Đọc mã video')
+    if (!id) throw Object.assign(new StepError('Đã lưu nhưng không đọc được mã video. Hãy xem trang Nội dung của kênh trước khi đăng lại.', 'Đọc mã video'), { noHold: true })
 
     // ---- 8. hop thoai da dong ma video con dang tai: giu trang toi khi tai xong (dong / chuyen trang la mat video) ----
     if (!reached) {
@@ -809,7 +909,8 @@ async function upload(page, job, { urls, log = () => {}, onStep = () => {}, onPr
       try { await holdMovedUpload() } catch (m) { if (m instanceof StepError) e = m }
     }
     await shot((e.step || 'loi').replace(/[^\p{L}\w]+/gu, '-').slice(0, 40))
-    if (chosen && !e.noDraft && !/trước khi đăng lại/.test(e.message)) e.message += ' (Video có thể đã nằm trong Studio dạng bản nháp: xem trang Nội dung trước khi đăng lại.)'
+    if (chosen && !e.noDraft && !e.noHold && !page.shouldStop() && (await holdRest())) e.message = e.message.replace(/ Video dừng ở dạng bản nháp:.*$/, '') + ' (Video đã tải lên xong và đang nằm trong Studio dạng bản nháp: vào trang Nội dung chọn chế độ hiển thị cho video này, đừng đăng lại.)'
+    else if (chosen && !e.noDraft && !/trước khi đăng lại/.test(e.message)) e.message += ' (Video có thể đã nằm trong Studio dạng bản nháp: xem trang Nội dung trước khi đăng lại.)'
     throw e
   } finally {
     stopProgress = true
@@ -1061,7 +1162,7 @@ async function setScheduleDate(page, at) {
     if (await pickScheduleDay(page, at)) ok = await poll(page, () => dateIs(page, at), 3000)
   }
   if (!ok) {
-    if (await page.has(input)) await page.press('Escape')
+    await opt._t.closePopup(page)
     throw new StepError(`Không đặt được ngày lên lịch ${want} (ô ngày đang là "${(await dateLines(page))[0] || ''}").`, page.step)
   }
 }
@@ -1141,4 +1242,4 @@ async function checkSchedule(page, at) {
   return { date: d, time: tm }
 }
 
-module.exports = { LABELS, SEL, uploadVideo, uploadPhase, ID_RE, DIALOG_FIELDS, _t: { onMonetizationStep, monetizationValue, setMonetization, suitScan, rateSuitability, setSchedule, checkSchedule, pickScheduleDay, findBlocker, addSubtitles, readId, openEndScreen, touches } }
+module.exports = { LABELS, SEL, uploadVideo, uploadPhase, ID_RE, DIALOG_FIELDS, _t: { dialogState, markMini, onMonetizationStep, monetizationValue, setMonetization, suitScan, rateSuitability, setSchedule, checkSchedule, pickScheduleDay, findBlocker, addSubtitles, readId, openEndScreen, touches } }

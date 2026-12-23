@@ -211,7 +211,8 @@ function paint() {
   $('#recorded-date .dropdown-trigger-text').textContent = W.recDate || 'Không chọn'
   const loc = $('#location input')
   if (document.activeElement !== loc) loc.value = W.location
-  $('#chips').innerHTML = W.tags.map((t, i) => `<ytcp-chip role="button" id="chip-${i}" aria-label="${esc(t)}. Nhấn phím Enter để chỉnh sửa"><div id="chip-text" class="text">${esc(t)}</div><ytcp-icon-button id="delete-icon" role="button" aria-label="Xóa" data-i="${i}">✕</ytcp-icon-button></ytcp-chip>`).join('')
+  // tu 21/12/2026 Studio bo #chip-text (HTML that loi-trang 23/12/2026)
+  $('#chips').innerHTML = W.tags.map((t, i) => `<ytcp-chip id="chip-${i}" class="chip" role="group" tabindex="-1" aria-label="${esc(t)}"><div class="chip-text" role="button" tabindex="0" aria-label="${esc(t)}. Nhấn phím Enter để chỉnh sửa">${esc(t)}</div><ytcp-paper-tooltip hidden><div id="tooltip-placeholder-fake-slot">${esc(t)}</div></ytcp-paper-tooltip><ytcp-icon-button id="delete-icon" role="button" aria-label="Xóa" data-i="${i}">✕</ytcp-icon-button></ytcp-chip>`).join('')
   const len = W.tags.reduce((n, t) => n + t.length + (/\s/.test(t) ? 2 : 0), 0) + Math.max(0, W.tags.length - 1)
   $('#tags-count').textContent = `${len}/500`
 }

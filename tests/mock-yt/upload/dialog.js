@@ -19,7 +19,8 @@
 // hop thoai Bat/Tat + Xong; Bat thi them buoc "Muc do phu hop de chay quang cao": tick "Khong chua noi dung nao o tren" +
 // "Gui thong tin danh gia", chua gui thi nut Tiep khoa), monetpre (o Kiem tien da la "Bat" san), monetcallout (bong goi y
 // "Dong" che o Kiem tien), monetslow (hop thoai Bat/Tat mo cham 1,5 giay), checkswait (buoc Kiem tra khoa nut Tiep 2,5 giay), noshare (khong
-// hien hop thoai chia se), moveedit (N: toi N% Studio tu chuyen sang trang Chi tiet video, video van tai), checkmonet (kenh kiem tien dang ngay: hop thoai [Xuat ban] [Thay doi che do hien thi]), authdlg (ms:
+// hien hop thoai chia se), chipold (the con #chip-text nhu truoc 21/12/2026), noreopen (thanh tai len khong co nut mo lai),
+// reopenless (mo lai thi "Hien them" thu gon), moveedit (N: toi N% Studio tu chuyen sang trang Chi tiet video, video van tai), checkmonet (kenh kiem tien dang ngay: hop thoai [Xuat ban] [Thay doi che do hien thi]), authdlg (ms:
 // Google hien "Xac minh danh tinh cua ban" giua luc dang tai, khoa nut Tiep toi khi bam "Tiep theo"), nocheckwarn (kiem tra xong ngay: khong hoi "Van xuat ban"), checkinfo (len lich khi chua kiem tra xong: hop thoai
 // kiem tra chi co [Da hieu]; bam moi luu), hidelabel (khong co chu tien do
 // trong hop thoai; sau khi dong chi con o tien do goc trang), morepl (kenh co them 2 danh sach phat),
@@ -182,6 +183,37 @@
 
   // ---- hop thoai tai len ----
   let dlg = null
+  // Esc (khi khong co menu / lich / hop thoai phu nao mo) hoac nut X: hop thoai dong, video VAN tai, con thanh "Đang tải lên 1/1"
+  // co nut but chi mo lai (HTML that 21/12/2026: ytcp-uploads-mini-indicator > ytcp-multi-progress-monitor ul#progress-list)
+  let parked = null
+  function park() {
+    if (!dlg) return
+    log({ type: 'upload-parked', step: STEPS()[W.step][0] })
+    parked = dlg
+    dlg.remove()
+    dlg = null
+    const m = document.createElement('ytcp-uploads-mini-indicator')
+    m.innerHTML = `<ytcp-multi-progress-monitor unified="" expanded=""><tp-yt-paper-dialog id="dialog" role="dialog" style="position:static;display:block"><button id="expand-button" aria-expanded="true"><span>${T('Đang tải lên 1/1', 'Uploading 1 of 1')}</span></button>
+      <ul id="progress-list"><li><button tabindex="-1" aria-label="${T('Chỉnh sửa video', 'Edit video')} ${esc(W.file)}"><span id="progress-title-0">${esc(W.file)}</span> <span id="progress-status-0">${T('Đã tải lên', 'Uploaded')} ${W.pct || 0}%</span></button><ytcp-icon-button role="button" aria-label="${T('Hủy', 'Cancel')}">✕</ytcp-icon-button></li></ul></tp-yt-paper-dialog></ytcp-multi-progress-monitor>`
+    if (F('noreopen')) $('#progress-list', m).innerHTML = `<li><span id="progress-status-0">${T('Đã tải lên', 'Uploaded')} 0%</span></li>`
+    else $('#progress-list button', m).onclick = () => {
+      dlg = parked; parked = null
+      m.remove()
+      document.body.appendChild(dlg)
+      log({ type: 'upload-reopened' })
+      showStep(0)
+      if (F('reopenless')) { const adv = $('#advanced', dlg); if (adv && adv.innerHTML && !adv.hidden) $('#toggle-button', dlg).click() }
+    }
+    if ($('ytcp-icon-button', m)) $('ytcp-icon-button', m).onclick = () => log({ type: 'upload-cancelled' })
+    document.body.appendChild(m)
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !dlg || !$('#title-textarea', dlg)) return
+    const pop = [...document.querySelectorAll('ytcp-text-menu, ytcp-date-picker tp-yt-paper-dialog, tp-yt-paper-dialog, [role=listbox], [role=menu]')].filter((x) => x.getBoundingClientRect().width && !x.closest('#main-menu') && !x.matches('ytcp-uploads-dialog > tp-yt-paper-dialog'))
+    if (!pop.length) park()
+  })
+  window.__park = park // bai kiem: nguoi dung lo dong hop thoai
+  window.__goStep = (id) => { const i = STEPS().findIndex(([k]) => k === id); if (dlg && i >= 0) showStep(i) } // nguoi dung bam sang buoc khac
   function openDialog() {
     if (dlg) return
     W = fresh()
@@ -200,7 +232,7 @@
       </div></tp-yt-paper-dialog>
       <ytcp-uploads-file-analyzer id="file-analyzer"><video id="local-video-player" hidden="" preload="metadata"></video></ytcp-uploads-file-analyzer>`
     document.body.appendChild(dlg)
-    $('#ytcp-uploads-dialog-close-button', dlg).onclick = () => { log({ type: 'upload-closed' }); dlg.remove(); dlg = null }
+    $('#ytcp-uploads-dialog-close-button', dlg).onclick = () => { if (W.file && $('#title-textarea', dlg)) return park(); log({ type: 'upload-closed' }); dlg.remove(); dlg = null }
     const input = $('input[name=Filedata]', dlg)
     const opened = Date.now()
     let clicked = false
@@ -449,7 +481,7 @@
     W.finishIn = (ms) => { if (!W.uploaded) t0 = Math.min(t0, Date.now() - total + ms) }
     const label = () => (dlg ? $('.progress-label', dlg) : null)
     const mini = () => $('ytcp-multi-progress-monitor')
-    const show = (text) => { const l = label(); if (l && !F('hidelabel')) l.textContent = text; const m = mini(); if (m) m.textContent = text }
+    const show = (text) => { const l = label() || (parked && $('.progress-label', parked)); if (l && !F('hidelabel')) l.textContent = text; const m = mini(); if (!m) return; const st = m.querySelector('#progress-status-0'); if (st) { st.textContent = W.uploaded ? text : T(`Đã tải lên ${W.pct}%`, `Uploaded ${W.pct}%`); if (W.uploaded) m.querySelector('#expand-button span').textContent = T('Đã tải lên xong', 'Uploads complete') } else m.textContent = text }
     const tick = () => {
       if (W.closed) return
       const pct = Math.min(100, Math.floor(((Date.now() - t0) / total) * 100))
@@ -488,7 +520,7 @@
       setTimeout(() => {
         W.checked = true
         show(T('Đã kiểm tra xong. Không phát hiện vấn đề nào.', 'Checks complete. No issues found.'))
-        const m = mini(); if (m) setTimeout(() => m.remove(), 1500)
+        const m = mini(); if (m && !m.querySelector('#progress-list')) setTimeout(() => m.remove(), 1500)
       }, F('nocheckwarn') ? 0 : 60000) // kiem tra ban dau lau: bam Luu truoc khi xong -> hoi "Van xuat ban"
     }
     tick()
@@ -499,6 +531,7 @@
     W.step = i
     steps.forEach(([k], j) => { const el = $(`ytcp-uploads-${k}`, dlg); if (el) el.hidden = j !== i })
     $('#stepper', dlg).innerHTML = stepperHtml(i)
+    $('#stepper', dlg).onclick = (e) => { const b = e.target.closest('[id^="step-badge-"]'); if (b && !W.blocked) { log({ type: 'step-badge', i: Number(b.id.slice(11)) }); showStep(Number(b.id.slice(11))) } }
     const last = i === steps.length - 1
     $('#next-button', dlg).hidden = last
     $('#done-host', dlg).hidden = !last
@@ -679,7 +712,9 @@
     $('#recorded-date .dropdown-trigger-text', adv).textContent = W.recDate || T('Không chọn', 'None')
     const loc = $('#location input', adv)
     if (document.activeElement !== loc) loc.value = W.location
-    $('#chips', adv).innerHTML = W.tags.map((t, i) => `<ytcp-chip role="button" id="chip-${i}" aria-label="${esc(t)}. ${T('Nhấn phím Enter để chỉnh sửa', 'Press Enter to edit')}"><div id="chip-text" class="text">${esc(t)}</div><ytcp-icon-button id="delete-icon" role="button" aria-label="${T('Xóa', 'Delete')}" data-i="${i}">✕</ytcp-icon-button></ytcp-chip>`).join('')
+    // tu 21/12/2026 Studio bo #chip-text (HTML that loi-trang 21-23/12); chipold: cau truc cu
+    if (!F('chipold')) $('#chips', adv).innerHTML = W.tags.map((t, i) => `<ytcp-chip id="chip-${i}" class="chip" role="group" tabindex="-1" aria-label="${esc(t)}"><div class="chip-text" role="button" tabindex="0" aria-label="${esc(t)}. ${T('Nhấn phím Enter để chỉnh sửa', 'Press Enter to edit')}">${esc(t)}</div><ytcp-paper-tooltip hidden><div id="tooltip-placeholder-fake-slot">${esc(t)}</div></ytcp-paper-tooltip><ytcp-icon-button id="delete-icon" role="button" aria-label="${T('Xóa', 'Delete')}" data-i="${i}">✕</ytcp-icon-button></ytcp-chip>`).join('')
+    else $('#chips', adv).innerHTML = W.tags.map((t, i) => `<ytcp-chip role="button" id="chip-${i}" aria-label="${esc(t)}. ${T('Nhấn phím Enter để chỉnh sửa', 'Press Enter to edit')}"><div id="chip-text" class="text">${esc(t)}</div><ytcp-icon-button id="delete-icon" role="button" aria-label="${T('Xóa', 'Delete')}" data-i="${i}">✕</ytcp-icon-button></ytcp-chip>`).join('')
     saving()
   }
 

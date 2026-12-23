@@ -28,6 +28,9 @@ const CHANNELS = {
   // Dark Grace dau video "them danh sach phat": 7 phan
   grace: { ucId: id('darkGrace'), name: 'Dark Grace', own: [{ title: 'Dark Grace', count: 26 }],
     sections: [featured('Dark Bible Study', 'Dark Bible - in a Nutshell', 'Dark Biblical Realm'), pl('Bible - in a Nutshell', 12), pl('Dark Bible Study', 7), ...tail] },
+  // so dem cua danh sach vua them hien cham: "(0)" -> "(1)"
+  late: { ucId: id('lateCount'), name: 'Dark Faith', own: [], lateCount: true,
+    sections: [featured('Dark Bible Study'), pl('Bible - in a Nutshell', 12), other('Video', 40), other('Bài đăng', 3)] },
   // chua co "Kenh noi bat"
   nofeat: { ucId: id('noFeatured'), name: 'Dark Faith', own: [{ title: 'Dark Faith', count: 9 }],
     sections: [other('Ghi nhận hội viên', undefined, 'Ảnh hồ sơ của các hội viên được chọn ngẫu nhiên sẽ xuất hiện tại đây.'), pl('Bible - in a Nutshell', 12), other('Video', 40), other('Bài đăng', 3)] },

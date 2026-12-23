@@ -1065,3 +1065,25 @@ module.exports.push(['tinh nang: hang cho tu toi uu chi chay khi tool ranh, cong
   assert(logs.includes('info Tự tối ưu 1 video vừa đăng (theo "Tự tối ưu sau khi đăng" của mẫu "Mặc định"; tắt ở trang Tối ưu video).'), logs.join('\n'))
   assert.equal(S.pendingWait, '')
 }])
+
+module.exports.push(
+  ['HTML that (loi-trang 20/12): binh luan co emoji (YouTube ve thanh <img alt>) van nhan ra la cua kenh', async ({ page, urls }) => {
+    const { _t } = require('../../src/flows/optimize')
+    await page.goto(`${urls.studio}/that-optimize/binh-luan-emoji`)
+    const text = 'Donate to Us:\nhttps://ko-fi.com/dark_team_official\n\n👉 Get the ebook here: https://darknetworkofficial.uk/'
+    const r = await _t.scanThreads(page, text, { name: 'Dark Biblical Epics', handle: '@darkBiblicalEpics6868', ucId: '' })
+    assert(r.match, JSON.stringify(r))
+    assert.equal((await _t.scanThreads(page, 'Bình luận khác 👉 hẳn', { handle: '@darkBiblicalEpics6868' })).match, null)
+  }],
+
+  ['binh luan co emoji: dang, nhan ra, chay lai khong dang trung (loi that 23/12)', async ({ page, urls, logs }) => {
+    await page.goto(`${urls.youtube}/watch?v=${VID}`)
+    await page.eval(() => localStorage.clear())
+    const text = 'EBED MELECH 2026 🎬 Full Movie ❤️ in 4k'
+    const o = { urls, channel: CH, like: false, pin: false, log: (l, m) => logs.push(`${l} ${m}`) }
+    const r = await commentAndPin(page, VID, text, o)
+    assert.equal(r.commented, true, logs.join('\n'))
+    const again = await commentAndPin(page, VID, text, o)
+    assert.equal(again.posted, false, 'khong dang lai')
+  }],
+)

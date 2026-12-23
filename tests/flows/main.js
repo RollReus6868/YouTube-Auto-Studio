@@ -18,6 +18,7 @@ app.whenReady().then(async () => {
   let failed = 0, total = 0
   for (const f of files) {
     for (const [name, fn] of require(path.join(__dirname, f))) {
+      if (process.env.YA_TEST && !new RegExp(process.env.YA_TEST, 'i').test(name)) continue // chi chay bai co ten khop
       total++
       const partition = `flowtest-${total}`
       const win = new BrowserWindow({ show: false, width: 1400, height: 900, webPreferences: { partition, backgroundThrottling: false } })

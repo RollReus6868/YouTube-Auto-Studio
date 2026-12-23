@@ -295,7 +295,9 @@ function playlistDialog() {
     for (const p of list) {
       const t = h(`<ytcp-entity-card role="option"><div id="content"><div class="thumbnail"></div><div class="title">${esc(p.title)}</div><div class="subtitle">${p.count} video</div><div class="metadata"></div></div></ytcp-entity-card>`)
       t.addEventListener('click', () => {
-        Object.assign(sections[idx], { title: p.title, count: p.count, hidden: false })
+        // F.lateCount: danh sach vua them hien "(0)", luc dang keo moi ra so that (nhat ky that 8/11, 17/12: tieu de "... (0)")
+        Object.assign(sections[idx], { title: p.title, count: F.lateCount ? 0 : p.count, hidden: false })
+        if (F.lateCount) sections[idx].late = p.count
         scrim.remove(); scrim = null
         render()
         setDirty(true)
@@ -321,6 +323,7 @@ function playlistDialog() {
 function moveTo(from, to) {
   if (from === to || to < 0) return
   const [s] = sections.splice(from, 1)
+  if (s.late) { s.count = s.late; delete s.late }
   sections.splice(to, 0, s)
   render()
   setDirty(true)

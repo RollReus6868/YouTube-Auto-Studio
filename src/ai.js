@@ -3,7 +3,7 @@
 // settings.aiFallbackApi: trinh duyet loi (tru khi nguoi dung bam Dung) va co key -> thu lai bang API.
 // Tra loi binh luan (Cong dong) van goi thang ctx.gemini (API), khong qua day.
 //   const ai = createAi(ctx, { fetchFn })
-//   await ai.text({ prompt, system, json, label, shouldStop }) -> chuoi (json: doan JSON da boc)
+//   await ai.text({ prompt, system, json, label, shouldStop, minChars }) -> chuoi (json: doan JSON da boc)
 //   await ai.image({ prompt, aspect, label, shouldStop, dir, model }) -> { file, mime }
 //   ai.provider() -> 'web' | 'api'
 const fs = require('fs')
@@ -57,11 +57,13 @@ function createAi(ctx, opts = {}) {
   }
 
   // ---- Gemini tren trinh duyet: khong co system / che do JSON -> ghep vao loi nhac ----
-  async function webTextCall({ prompt, system, json = false, label, shouldStop }) {
+  async function webTextCall({ prompt, system, json = false, label, shouldStop, minChars = 0 }) {
     const gw = web()
     checkStop(shouldStop)
     const full = [system && String(system).trim(), String(prompt || '').trim(), json ? WEB_JSON : ''].filter(Boolean).join('\n\n')
-    const out = String((await gw.ask({ prompt: full, label, shouldStop })) || '').trim()
+    // tra ve ly do neu cau tra loi khong dung duoc -> dich vu tu hoi lai (that 20/12/2026: cau bao loi 65-122 ky tu bi nhan lam mo ta / bai viet)
+    const check = (t) => (json && !G.extractJson(t) ? 'Gemini không trả lời đúng dạng JSON' : t.length < minChars ? `Gemini trả lời quá ngắn (${t.length} ký tự)` : '')
+    const out = String((await gw.ask({ prompt: full, label, shouldStop, check })) || '').trim()
     if (!out) throw err('Gemini trên trình duyệt không trả lời.', 'GEMINI_EMPTY')
     return json ? G.extractJson(out) || out : out
   }

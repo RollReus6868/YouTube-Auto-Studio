@@ -65,7 +65,8 @@ document.getElementById('app').innerHTML = `
       <div class="lab"${id('entity-type')}>Kênh của bạn</div>
       <div><div class="nm"${id('entity-name')}></div></div>
     </div>
-    <a class="on">Tổng quan</a><a>Nội dung</a><a>Số liệu phân tích</a><a>Cộng đồng</a><a>Ngôn ngữ</a><a>Kiếm tiền</a><a>Tuỳ chỉnh</a>
+    <!-- HTML that: menu trai la ul#main-menu[role=menu], luon hien (khong phai menu dang mo) -->
+    <ul id="main-menu" role="menu" style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column"><a class="on">Tổng quan</a><a>Nội dung</a><a>Số liệu phân tích</a><a>Cộng đồng</a><a>Ngôn ngữ</a><a>Kiếm tiền</a><a>Tuỳ chỉnh</a></ul>
   </nav></${end('ytcp-navigation-drawer')}>
   <main>
     <div style="display:flex;align-items:center;gap:16px"><h1>Trang tổng quan của kênh</h1>${P || OPT.load('up-noicon', false) ? '' : '<ytcp-quick-actions id="dashboard-actions"><ytcp-icon-button id="upload-icon" class="style-scope ytcp-quick-actions" tabindex="0" aria-disabled="false" aria-label="Tải video lên" role="button" style="cursor:pointer;font-size:20px;margin-bottom:24px">⇪</ytcp-icon-button></ytcp-quick-actions>'}</div>

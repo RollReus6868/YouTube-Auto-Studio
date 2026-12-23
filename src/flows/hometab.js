@@ -459,13 +459,30 @@ async function moveSection(page, from, to, { log = noop } = {}) {
     if (from < 0 || from >= lay.sections.length) throw new StepError('Không thấy phần kênh cần kéo.', page.step)
     to = Math.max(0, Math.min(to, lay.sections.length - 1))
     const want = lay.sections[from].title
-    const okNow = async () => (await readLayout(page)).sections.findIndex((s) => s.title === want) === to
+    // So theo loai + ten, KHONG so ca tieu de: tieu de co so dem "(0)" doi thanh "(12)" khi Studio tai xong danh sach
+    const me = lay.sections[from]
+    const mine = (s) => !!s && s.kind === me.kind && norm(s.name) === norm(me.name)
+    const okNow = async () => {
+      const end = Date.now() + 2500
+      for (;;) {
+        if (mine((await readLayout(page)).sections[to])) return true
+        if (Date.now() > end) return false
+        await sleep(300)
+      }
+    }
     // 1) Studio that dung keo-tha HTML5 (.maybe-draggable + vach .shelf-placeholder): gia lap su kien ngay
     //    trong trang. KHONG keo bang chuot that luc nay: Chromium se mo phien keo-tha cua he dieu hanh.
     if (await lib(page, 'html5', from)) {
       await lib(page, 'html5Drag', from, to)
       await sleep(500)
       if (await okNow()) return true
+      // keo hut (Studio dang ve lai danh sach): doc lai vi tri, keo them mot lan
+      const again = (await readLayout(page)).sections.map((s, i) => (mine(s) ? i : -1)).filter((i) => i >= 0).pop()
+      if (again !== undefined && again !== to && await lib(page, 'html5', again)) {
+        await lib(page, 'html5Drag', again, to)
+        await sleep(500)
+        if (await okNow()) return true
+      }
     } else {
       // 2) danh sach tu sap xep bang chuot: nhan ≡, di chuyen tung buoc, tha
       const pts = await lib(page, 'dragPoints', from, to)
@@ -485,6 +502,7 @@ async function moveSection(page, from, to, { log = noop } = {}) {
         if (await okNow()) return true
       }
     }
+    if (page.snapshot) await page.snapshot('trang-chu-keo').catch(() => '')
     log('warn', `Không kéo được phần "${want}" tới vị trí ${to + 1}. Phần vẫn được thêm ở vị trí hiện tại; hãy kéo tay trên Studio nếu cần.`)
     return false
   })

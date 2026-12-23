@@ -92,7 +92,7 @@ const SEL = {
   submit: '#submit-button button, button#submit-button',
   listbox: '[role=listbox], tp-yt-paper-listbox',
   option: '[role=option], tp-yt-paper-item',
-  chip: '#tags-container #chip-text, ytcp-chip #chip-text',
+  chip: '#tags-container ytcp-chip', // doc chu bang chipTexts (Studio doi cau truc the 21/12/2026: khong con #chip-text)
   tagInput: '#tags-container input, ytcp-form-input-container#tags-container input',
   toggle: 'ytcp-button#toggle-button', // nut "Hien them" / "An bot" (cung mot nut)
   advanced: 'ytcp-video-metadata-editor-advanced #category-container, ytcp-video-metadata-editor-advanced #recording-date-location',
@@ -120,6 +120,26 @@ const SEL = {
 }
 const sec = (name) => `[data-ya-sec="${name}"]`
 const norm = (s) => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase()
+
+// Chu cua cac the (tu khoa) dang co. Truoc 21/12/2026: ytcp-chip > div#chip-text; tu 21/12/2026: ytcp-chip[aria-label="<the>"]
+// > div[role=button][aria-label="<the>. Nhấn phím Enter để chỉnh sửa"], khong con #chip-text (loi that: tool tao duoc the ma
+// tuong hong). KHONG lay innerText cua ca ytcp-chip: co them chu cua tooltip.
+const chipTexts = (page) => page.eval((s) => window.__ya.find({ selector: s, hidden: true }, true).map((el) => {
+  const inner = el.querySelector('#chip-text') || [...el.children].find((x) => x.getAttribute('role') === 'button' && !/^ytcp-icon-button$/i.test(x.tagName))
+  const t = inner ? inner.textContent : String(el.getAttribute('aria-label') || '').replace(/\. (nhấn phím enter|press enter)[^.]*$/i, '')
+  return String(t || '').replace(/\s+/g, ' ').trim()
+}).filter(Boolean), SEL.chip)
+
+// Chi bam Esc khi that su co menu / lich / hop thoai phu dang mo. Esc luc khong co gi mo se DONG hop thoai tai video len
+// (loi that 21-23/12/2026: hop thoai thu ve thanh "Đang tải lên 1/1", moi muc sau deu "chưa thấy").
+// KHONG tinh [role=menu] noi chung: menu trai cua Studio (ul#main-menu[role=menu]) luc nao cung hien.
+const popupOpen = (page) => page.eval(() => window.__ya.all(document, 'tp-yt-iron-dropdown, tp-yt-paper-dialog, ytcp-text-menu [role=menu], [role=listbox]')
+  .some((el) => window.__ya.visible(el) && !el.matches('ytcp-uploads-dialog > tp-yt-paper-dialog') && !el.closest('ytcp-multi-progress-monitor, ytcp-uploads-mini-indicator, ytcp-navigation-drawer, #main-menu'))).catch(() => false)
+async function closePopup(page) {
+  if (!(await popupOpen(page))) return false
+  await page.press('Escape').catch(() => {})
+  return true
+}
 
 // Danh dau khoi chua tieu de `label`: di len tu tieu de toi cha dau tien co phan tu `has`.
 async function markSection(page, label, name, has, opts = {}) {
@@ -459,7 +479,7 @@ const FIELDS = {
               items = await playlistItems(page, within)
               hits = find(want)
             } catch (e) {
-              await page.press('Escape').catch(() => {})
+              await closePopup(page)
               warn(`Không thấy danh sách phát "${want}" trong kênh và không tạo được (${e.message}). Hãy tạo trong Studio rồi thêm video vào.`)
               continue
             }
@@ -503,18 +523,25 @@ const FIELDS = {
     if (plan.add.length) {
       await soft('Thẻ', async () => {
         await page.waitFor({ selector: SEL.tagInput })
-        const have = await page.eval((s) => window.__ya.find({ selector: s, hidden: true }, true).map((e) => String(e.innerText || e.textContent || '').trim()), SEL.chip)
+        const have = await chipTexts(page)
         const { add, skipped } = tagsToAdd(have, tt, title)
         for (const s of skipped) warn(`Bỏ thẻ "${s}" vì vượt giới hạn 500 ký tự.`)
-        const hasChip = (tag, timeout) => page.until((s, want) => window.__ya.find({ selector: s, hidden: true }, true).some((e) => window.__ya.norm(e.innerText || e.textContent) === want), [SEL.chip, norm(tag)], { what: `thẻ "${tag}"`, timeout })
+        const hasChip = async (tag, timeout) => !!(await poll(page, async () => (await chipTexts(page)).some((x) => norm(x) === norm(tag)), timeout))
+        const left = () => page.eval((t) => { const el = window.__ya.one(t); return el ? String(el.value || '').trim() : '' }, { selector: SEL.tagInput })
         for (const tag of add) {
           // Studio chi tao the khi BAM Enter (hoac phim dau phay); dau phay trong chu dan vao khong tach the.
+          const before = (await chipTexts(page)).length
           await page.type({ selector: SEL.tagInput }, tag, { clear: false })
           await page.press('Enter')
-          try { await hasChip(tag, 4000) } catch (_) {
-            await page.press(',')
-            await hasChip(tag, 8000)
+          if (await hasChip(tag, 4000)) continue
+          // chu con nam trong o -> Enter chua an, thu dau phay. O da trong -> the da tao, khong bam them phim nao.
+          if (await left()) { await page.press(','); if (await hasChip(tag, 5000)) continue }
+          if (!(await left())) {
+            const n = (await chipTexts(page)).length
+            log(n > before ? 'info' : 'warn', `Đã nhập thẻ "${tag}"${n > before ? '' : ' nhưng không đọc lại được trên trang (Studio có thể đã đổi giao diện)'}.`)
+            continue
           }
+          throw new StepError(`Studio chưa nhận thẻ "${tag}".`, page.step)
         }
         if (add.length) changed.push('tags')
       })
@@ -596,9 +623,10 @@ const FIELDS = {
             return i >= 0 ? String(i) : ''
           }, [norm(t.location), SEL], { what: `gợi ý vị trí "${t.location}"`, timeout: Math.max(page.timeout, 10000) })
         } catch (e) {
-          await page.press('Escape')
+          await closePopup(page)
           await page.type(inp, before) // tra lai vi tri cu, khong de chu go do trong o
-          await page.press('Escape')
+          await sleep(500)
+          await closePopup(page)
           warn(`Không thấy "${t.location}" trong gợi ý vị trí, giữ nguyên vị trí.`)
           return
         }
@@ -813,7 +841,7 @@ const READ = {
   },
   tags: async (page, o) => {
     await page.waitFor({ selector: SEL.tagInput }, o)
-    return page.eval((s) => window.__ya.find({ selector: s, hidden: true }, true).map((e) => String(e.innerText || e.textContent || '').trim()).filter(Boolean), SEL.chip)
+    return chipTexts(page)
   },
   language: async (page, o) => {
     const out = []
@@ -967,6 +995,9 @@ const WATCH = {
 // Tra ve { count, first, match, other }; danh dau binh luan cua kenh bang data-ya-thread="me".
 const scanThreads = (page, want, who) => page.eval((s, want, who) => {
   const n = (x) => String(x || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase()
+  // bo bieu tuong cam xuc khi so: YouTube ve emoji thanh <img alt="👉"> nen innerText KHONG co emoji (loi that 20/12 va
+  // 23/12/2026: binh luan da dang ma tool bao "không thấy bình luận hiện ra", lan sau co the dang trung)
+  const plain = (x) => n(String(x || '').replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200d\ufe0e\ufe0f\u20e3]/gu, ' '))
   const handleOf = (x) => { const m = /@([^/?#\s]+)/.exec(decodeURIComponent(String(x || ''))); return m ? '@' + m[1].toLowerCase() : '' }
   const ucOf = (x) => (/\/channel\/(UC[\w-]{10,})/.exec(String(x || '')) || [])[1] || ''
   const wh = handleOf(who.handle)
@@ -988,8 +1019,8 @@ const scanThreads = (page, want, who) => page.eval((s, want, who) => {
   }
   for (const el of document.querySelectorAll('[data-ya-thread]')) el.removeAttribute('data-ya-thread')
   const list = window.__ya.find({ selector: s.thread, within: s.comments }, true)
-  const w = n(want)
-  const same = (t) => !!t && !!w && (t === w || (w.length > 60 && t.startsWith(w.slice(0, 60))))
+  const w = plain(want)
+  const same = (raw) => { const t = plain(raw); return !!t && !!w && (t === w || (w.length > 60 && t.startsWith(w.slice(0, 60)))) }
   let match = null, other = null
   list.forEach((th, i) => {
     if (match) return
@@ -1364,4 +1395,4 @@ async function watchTasks(page, videoId, text, { urls, log = () => {}, onStep = 
 
 module.exports = { LABELS, SEL, WATCH, BLOCKED, listVideos, optimizeVideo, videoVisibility, readVisibility, inspectVideo, commentAndPin, pinNote, _t: { markSection, markDialog, triggerInfo, isChecked, isEnabled, sec, playlistItems, READ, scanThreads, commentIdentity, blocker, assertNotBlocked, headerCount, endScreenState, esLocked, openPlaylistDialog } }
 // dung lai trong hop thoai tai video len (src/flows/upload.js): cung cac o cua trang Chi tiet video
-Object.assign(module.exports._t, { pickRadio, pickOption, setCheckbox, openMore, pickCalendarDay, FIELDS, FIELD_ORDER })
+Object.assign(module.exports._t, { pickRadio, pickOption, setCheckbox, openMore, pickCalendarDay, FIELDS, FIELD_ORDER, chipTexts, popupOpen, closePopup, opened })

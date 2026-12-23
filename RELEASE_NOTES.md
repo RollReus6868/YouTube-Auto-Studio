@@ -1,3 +1,22 @@
+## YT Auto Studio 0.8.2
+
+### Đăng video: sửa lỗi không tự bấm tiếp được
+- **Sửa lỗi `Quá 20 giây vẫn chưa thấy "Tiếp"`** và hàng loạt cảnh báo "Bỏ qua mục…" (lỗi ngày 21, 22, 23/12). YouTube vừa đổi giao diện ô Thẻ: tool nhập thẻ được nhưng không nhận ra, tưởng lỗi rồi bấm phím Esc, làm hộp thoại tải lên đóng lại thành thanh "Đang tải lên 1/1" nên các bước sau không còn gì để bấm. Nay tool đọc được cả giao diện cũ và mới, và chỉ bấm Esc khi thật sự có menu đang mở.
+- **Hộp thoại tải lên lỡ bị đóng, hoặc bị bấm sang bước khác**: tool tự mở lại từ thanh "Đang tải lên 1/1", quay về đúng bước và làm tiếp.
+- **Một bước hỏng hẳn khi video đang tải**: tool giữ trang cho video tải xong rồi mới báo lỗi, không bỏ dở giữa chừng (tối 23/12 video bị bỏ ở khoảng 30%). Video khi đó nằm trong trang Nội dung ở dạng bản nháp, chỉ cần chọn chế độ hiển thị.
+
+### Tối ưu video
+- **Mục Thẻ** không còn báo lỗi và không bị làm lại ở mỗi lần quét (cùng nguyên nhân ở trên).
+- **Bình luận có biểu tượng cảm xúc (👉 🎬)**: trước đây tool đăng được nhưng báo "không thấy bình luận hiện ra", không ghim và lần sau có thể đăng trùng. Nay nhận ra đúng.
+
+### Gemini trên trình duyệt (viết mô tả, Đăng bài AI)
+- **Gemini trả lời bằng câu báo lỗi** ("I encountered an error doing what you asked…"), quá ngắn hoặc sai định dạng: trước đây tool lấy luôn câu đó làm mô tả / bài đăng. Nay tool hỏi lại trong cuộc trò chuyện mới, tối đa 3 lần, rồi mới báo lỗi (hoặc chuyển sang Gemini API nếu bạn bật dự phòng).
+- **"Gemini trả lời quá lâu"**: chờ lâu hơn (viết 4 phút, vẽ ảnh 6 phút); nếu hết giờ mà chưa hiện chữ nào thì hỏi lại một lần.
+- **"Ô nhập của Gemini không nhận đủ lời nhắc (nhận 0…)"**: tool thử gõ lại bằng cách khác, tối đa 4 lần.
+
+### Trang chủ kênh
+- **"Không kéo được phần Danh sách phát…"**: tool so cả số đếm trong tên phần, mà số này có thể đổi từ (0) sang số thật ngay lúc kéo, nên có thể báo sai dù đã kéo đúng chỗ. Nay so theo tên, kéo hụt thì kéo lại một lần, và lưu ảnh trang nếu vẫn không được.
+
 ## YT Auto Studio 0.8.1
 
 ### Đăng video: sửa lỗi

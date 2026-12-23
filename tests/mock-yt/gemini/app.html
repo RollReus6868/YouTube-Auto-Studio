@@ -180,6 +180,9 @@ function refresh() {
   sendBtn.setAttribute('aria-label', generating ? 'Stop response' : 'Send message')
   icon.setAttribute('fonticon', generating ? 'stop' : 'send')
 }
+// dropInput = n: n lan insertText dau khong vao o (that 20/12/2026: o nhap nhan 0 ky tu)
+let drops = F.dropInput || 0
+editor.addEventListener('beforeinput', (e) => { if (drops > 0 && e.inputType !== 'deleteContentBackward') { drops--; e.preventDefault() } })
 editor.addEventListener('input', refresh)
 editor.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!generating) send() }
@@ -247,6 +250,7 @@ async function send() {
   const pending = el('pending-request', {}, el('thinking-dots-animation', {}, '...'))
   hist.append(pending)
   const item = await fetch('/gemini/__ask', { method: 'POST', body: JSON.stringify({ prompt }) }).then((r) => r.json())
+  if (item.hang) { await sleep(item.hang); if (stopped) { pending.remove(); return } } // xoay mai khong ra chu
   await sleep(F.slow || 300)
   if (stopped) { pending.remove(); return }
   pending.remove()

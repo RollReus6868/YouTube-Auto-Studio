@@ -330,6 +330,97 @@ module.exports = [
     assert.equal(await p.text({ selector: LABELS.trustClose.any }), 'Đã hiểu')
   }],
 
+  ['HTML that (loi-trang 21/12): the cau truc moi (khong con #chip-text), nut mo lai trong thanh "Đang tải lên 1/1", hop thoai chinh khong tinh la menu dang mo', async (ctx) => {
+    const O = require('../../src/flows/optimize')._t
+    await ctx.page.goto(`${ctx.urls.studio}/that-upload/the-thu-nho`)
+    assert.deepEqual(await O.chipTexts(ctx.page), ['Dark Biblical Epics', 'AFTER 50 WHAT’S MONEY FOR?'])
+    assert.equal(await O.popupOpen(ctx.page), false, 'khong co menu nao mo -> khong duoc bam Esc')
+    assert.deepEqual(await _t.dialogState(ctx.page), { open: true, step: 'DETAILS' })
+    const sel = await ctx.page.eval(_t.markMini, ['after 50, what’s money for.mp4'])
+    assert.equal(await ctx.page.eval((s) => document.querySelector(s).getAttribute('aria-label'), sel), 'Chỉnh sửa video AFTER 50, WHAT’S MONEY FOR.mp4')
+  }],
+
+  ['the (tu khoa) giao dien Studio moi (loi that 21-23/12): nhan ra the, khong bam Esc lam dong hop thoai', async (ctx) => {
+    const f = files(ctx.tmp)
+    await flags(ctx, { nocheckwarn: true })
+    const uc = await login(ctx)
+    const r = await run(ctx, JOB(f, { uc, thumbnail: null, template: { ...keepAll(), tagsMode: 'title', recordingDate: 'today', remix: 'none' } })).p
+    const [u] = await uploads(ctx.mock)
+    assert.deepEqual(r.warnings, [], ctx.logs.join('\n'))
+    assert(u.tags.includes(TITLE) && u.tags.includes('bí ẩn'), JSON.stringify(u.tags))
+    assert(!ctx.mock.events.some((e) => e.type === 'upload-parked'), 'hop thoai khong bi dong')
+  }],
+
+  ['mot muc loi khi khong co menu nao mo: KHONG bam Esc (Esc dong hop thoai tai len), cac muc sau van dat duoc', async (ctx) => {
+    const f = files(ctx.tmp)
+    await flags(ctx, { nocheckwarn: true })
+    const uc = await login(ctx)
+    ctx.page.timeout = 5000
+    // danh sach phat khong co trong kenh va vi tri khong co goi y -> hai muc loi mem
+    const r = await run(ctx, JOB(f, { uc, template: { ...keepAll(), location: 'Xứ Không Có Thật', remix: 'none' }, thumbnail: path.join(ctx.tmp, 'khong-co.png') })).p
+    const [u] = await uploads(ctx.mock)
+    assert(r.warnings.length >= 1, 'co muc loi')
+    assert(!ctx.mock.events.some((e) => e.type === 'upload-parked'), `hop thoai khong bi dong: ${ctx.logs.join('\n')}`)
+    assert.match(u.remix, /Không cho phép phối lại|Don/i)
+  }],
+
+  ['hop thoai tai len bi dong giua chung (Esc / nut X) -> mo lai tu thanh "Đang tải lên 1/1", lam tiep du cac muc', async (ctx) => {
+    const f = files(ctx.tmp)
+    await flags(ctx, { slow: true, nocheckwarn: true, reopenless: true })
+    const uc = await login(ctx)
+    let closed = 0
+    const o = { onStep: () => {}, log: (l, m) => ctx.logs.push(`${l} ${m}`) }
+    const p = uploadVideo(ctx.page, JOB(f, { uc, thumbnail: null, template: { ...keepAll(), tagsMode: 'title', recordingDate: 'today', remix: 'none', comments: 'off' } }), { urls: ctx.urls, ...o })
+    const t = setInterval(() => { ctx.page.eval(() => { const c = document.querySelectorAll('ytcp-uploads-dialog ytcp-chip').length; if (c && !window.__done1) { window.__done1 = 1; window.__park(); return 1 } return 0 }).then((n) => { closed += n || 0 }).catch(() => {}) }, 150)
+    const r = await p.finally(() => clearInterval(t))
+    const [u] = await uploads(ctx.mock)
+    assert.equal(closed, 1, 'bai kiem da dong hop thoai')
+    assert(ctx.mock.events.some((e) => e.type === 'upload-reopened'), ctx.logs.join('\n'))
+    assert(!ctx.mock.events.some((e) => e.type === 'upload-cancelled'), 'khong bam Huy')
+    assert(u.tags.includes(TITLE) && u.recDate && /Tắt|Off/.test(u.comments), JSON.stringify(u))
+    assert.equal(r.warnings.length, 1, r.warnings.join('\n'))
+    assert.match(r.warnings[0], /mở lại để làm tiếp/)
+  }],
+
+  ['nguoi dung lo bam sang buoc khac khi tool dang dien Chi tiet -> quay ve Chi tiet lam tiep', async (ctx) => {
+    const f = files(ctx.tmp)
+    await flags(ctx, { slow: true, nocheckwarn: true })
+    const uc = await login(ctx)
+    const p = run(ctx, JOB(f, { uc, thumbnail: null, template: { ...keepAll(), tagsMode: 'title', recordingDate: 'today', remix: 'none' } })).p
+    const t = setInterval(() => { ctx.page.eval(() => { if (!window.__done2 && document.querySelectorAll('ytcp-uploads-dialog ytcp-chip').length) { window.__done2 = 1; window.__goStep('video-elements') } }).catch(() => {}) }, 150)
+    const r = await p.finally(() => clearInterval(t))
+    const [u] = await uploads(ctx.mock)
+    assert(ctx.logs.some((l) => /quay lại bước "Chi tiết"/.test(l)), ctx.logs.join('\n'))
+    assert(u.recDate && u.tags.includes(TITLE), JSON.stringify(u))
+    assert.deepEqual(r.warnings, [], ctx.logs.join('\n'))
+  }],
+
+  ['hop thoai bi dong luc cho tai len -> mo lai, dat lai lich roi Luu', async (ctx) => {
+    const f = files(ctx.tmp)
+    await flags(ctx, { slow: true, nocheckwarn: true, finishing: 5000 })
+    const uc = await login(ctx)
+    const at = inDays(3, 9, 30)
+    const p = run(ctx, JOB(f, { uc, thumbnail: null, publishAt: at.toISOString() }), { onStep: (s) => { if (s === 'wait') setTimeout(() => ctx.page.eval(() => { if (!window.__done3) { window.__done3 = 1; window.__park() } }).catch(() => {}), 800) } }).p
+    const r = await p
+    const [u] = await uploads(ctx.mock)
+    assert.equal(u.visibility, 'SCHEDULE'); assert.equal(u.scheduleTime, '09:30')
+    assert.equal(u.earlyDone, false)
+    assert(ctx.mock.events.some((e) => e.type === 'upload-reopened'))
+    assert(r.id)
+  }],
+
+  ['hop thoai mat han, khong mo lai duoc: giu trang cho video tai xong roi bao ro (loi that 23/12: bo do o 30%)', async (ctx) => {
+    const f = files(ctx.tmp)
+    await flags(ctx, { slow: true, nocheckwarn: true, noreopen: true })
+    const uc = await login(ctx)
+    ctx.page.timeout = 3000
+    const p = run(ctx, JOB(f, { uc, thumbnail: null }), { onStep: (s) => { if (s === 'visibility') setTimeout(() => ctx.page.eval(() => { if (!window.__done4) { window.__done4 = 1; window.__park() } }).catch(() => {}), 50) } }).p
+    const err = await p.then(() => null, (e) => e)
+    assert(err)
+    assert.match(err.message, /đã tải lên xong và đang nằm trong Studio dạng bản nháp.*đừng đăng lại/)
+    assert(ctx.mock.events.some((e) => e.type === 'upload-finished'), 'tool giu trang toi khi tai xong')
+  }],
+
   ['HTML that (loi-trang 27/11): hop thoai kiem tra cua kenh kiem tien - nut "Xuat ban" dung la #secondary-action-button, khong trung nut Luu', async (ctx) => {
     await ctx.page.goto(`${ctx.urls.studio}/that-upload/kiem-tra-kiem-tien`)
     const target = { text: LABELS.checksPublish.text, regex: LABELS.checksPublish.regex, selector: 'button, ytcp-button', within: { selector: SEL.checks, hidden: true } }

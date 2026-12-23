@@ -20,6 +20,8 @@ module.exports = [
   // HTML that (an danh) cua Studio: hop thoai tai len o buoc chon tep + "Ban da hoan tat" (tests/flows/upload.test.js)
   [/^\/studio\/that-upload\/chon-tep$/, 'that-chon-tep.html'],
   // HTML that: buoc "Kiem tien" (kenh da bat kiem tien, loi-trang 19/11/2026) + hop thoai Bat/Tat
+  // HTML that: o The cau truc moi + thanh "Đang tải lên 1/1" (loi-trang 21/12/2026)
+  [/^\/studio\/that-upload\/the-thu-nho$/, 'that-the-thu-nho.html'],
   [/^\/studio\/that-upload\/kiem-tien$/, 'that-kiem-tien.html'],
   // HTML that: hop thoai "Chung toi van dang kiem tra video cua ban" cua kenh kiem tien (loi-trang 27/11/2026)
   [/^\/studio\/that-upload\/kiem-tra-kiem-tien$/, 'that-kiem-tra-kiem-tien.html'],

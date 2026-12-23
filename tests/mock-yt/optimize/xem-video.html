@@ -166,7 +166,7 @@ function thread(c) {
       <div id="header-author"><h3><a id="author-text" href="/${h}"${c.creator ? ' hidden' : ''}><span>${h}</span></a></h3>
       <span id="author-comment-badge">${c.creator ? `<ytd-author-comment-badge-renderer creator=""><a class="yt-simple-endpoint" href="/${h}"><div id="name"><yt-formatted-string id="text" title="${h}">${h}</yt-formatted-string></div></a></ytd-author-comment-badge-renderer>` : ''}</span>
       <span id="published-time-text"><a href="/watch?v=${id}&lc=${c.cid}">${Date.now() - c.t < 60e3 ? '0 giây trước' : Math.round((Date.now() - c.t) / 86400e3) + ' ngày trước'}</a></span></div></div>
-    <ytd-expander id="expander"><div id="content"><yt-attributed-string id="content-text"><span role="text">${esc(c.text)}</span></yt-attributed-string></div></ytd-expander>
+    <ytd-expander id="expander"><div id="content"><yt-attributed-string id="content-text"><span role="text">${esc(c.text).replace(/\p{Extended_Pictographic}\ufe0f?/gu, (e) => `<img alt="${e}" style="width:16px;height:16px">`)}</span></yt-attributed-string></div></ytd-expander>
     <div id="toolbar"><button aria-pressed="false" aria-label="Thích bình luận này">👍 ${c.likes || ''}</button><button>Phản hồi</button></div></div>
     <div id="action-menu"><ytd-menu-renderer><yt-icon-button id="button" class="dropdown-trigger"><button id="button" aria-label="Menu tác vụ">⋮</button></yt-icon-button></ytd-menu-renderer></div>
     </div></ytd-comment-view-model></div><div id="replies"></div></ytd-comment-thread-renderer>`
