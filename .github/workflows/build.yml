@@ -99,7 +99,12 @@ jobs:
 
   # ------------------------------------------------------------------ 1b. Linux: luong tu dong tren YouTube gia
   flows:
-    name: Luong tu dong (Linux)
+    name: Luong tu dong (Linux) ${{ matrix.phan }}
+    # chia hai phan chay song song: ca bo dai hon 40 phut (0.8.2, 206 bai). "!upload" = moi file tru upload.test.js
+    strategy:
+      fail-fast: false
+      matrix:
+        phan: ['upload', '!upload']
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -111,7 +116,7 @@ jobs:
       - name: Cai thu vien
         run: npm ci --no-audit --no-fund
       - name: Tai khoan, dang video, toi uu video, dang bai, trang chu kenh, tra loi binh luan, Gemini tren trinh duyet (tests/flows)
-        run: xvfb-run -a -s "-screen 0 1500x950x24" node tests/ci-run.js node tests/flows/run.js
+        run: xvfb-run -a -s "-screen 0 1500x950x24" node tests/ci-run.js node tests/flows/run.js '${{ matrix.phan }}'
 
   # ------------------------------------------------------------------ 2. Windows
   windows:

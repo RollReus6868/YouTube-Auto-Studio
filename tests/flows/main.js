@@ -14,7 +14,7 @@ app.on('window-all-closed', () => {}) // giua cac bai khong co cua so nao: dung 
 
 app.whenReady().then(async () => {
   const mock = await startMockYt()
-  const files = fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.js') && f.includes(filter)).sort()
+  const files = fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.js') && (filter.startsWith('!') ? !f.includes(filter.slice(1)) : f.includes(filter))).sort() // "!upload": moi file tru upload
   let failed = 0, total = 0
   for (const f of files) {
     for (const [name, fn] of require(path.join(__dirname, f))) {
