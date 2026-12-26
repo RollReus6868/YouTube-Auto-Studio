@@ -825,11 +825,17 @@ const READ = {
     return String((await page.text({ selector: SEL.desc })) || '').trim()
   },
   // o "Danh sach phat": "Chọn" (0) | ten mot danh sach (1) | "2 danh sách phát"
+  // Studio nap danh sach phat cua video CHAM hon phan con lai cua trang: vai giay dau o nay hien "Chọn" (va hop thoai chua
+  // tich gi) du video da o 3 danh sach (nhat ky that 24-26/12/2026: tich lai 3 danh sach roi "Studio không có gì thay đổi
+  // để lưu", lan quet nao cung lam lai). Doc ra 0 thi cho them toi da 4 giay roi moi tin la chua co.
   playlists: async (page, o) => {
     await markSection(page, LABELS.playlists, 'pl', SEL.trigger, o)
-    const text = valueOf(await triggerInfo(page, { selector: SEL.trigger, within: sec('pl') }), LABELS.playlists)
-    const m = new RegExp(LABELS.plCount.regex, 'i').exec(norm(text))
-    return { text, count: !text || new RegExp(LABELS.noPlaylist.regex, 'i').test(norm(text)) ? 0 : m ? Number(m[1]) : 1 }
+    const read = async () => {
+      const text = valueOf(await triggerInfo(page, { selector: SEL.trigger, within: sec('pl') }), LABELS.playlists)
+      const m = new RegExp(LABELS.plCount.regex, 'i').exec(norm(text))
+      return { text, count: !text || new RegExp(LABELS.noPlaylist.regex, 'i').test(norm(text)) ? 0 : m ? Number(m[1]) : 1 }
+    }
+    return (await poll(page, async () => { const r = await read(); return r.count ? r : null }, 4000)) || read()
   },
   paidPromotion: (page, o) => readRadio(page, LABELS.paid, 'paid', [['yes', LABELS.paidYes], ['no', LABELS.paidNo]], o),
   ai: (page, o) => readRadio(page, LABELS.ai, 'ai', [['yes', LABELS.aiYes], ['no', LABELS.aiNo]], o),
@@ -1204,11 +1210,13 @@ function pinNote(liked, commented) {
   return did ? `đã ${did} - chưa ghim` : 'chưa ghim'
 }
 
-async function watchTasks(page, videoId, text, { urls, log = () => {}, onStep = () => {}, like = true, pin = true, channel = {}, pages = 8 } = {}) {
+async function watchTasks(page, videoId, text, { urls, log = () => {}, onStep = () => {}, like = true, pin = true, channel = {}, pages = 8, sent = false, onSent = () => {} } = {}) {
   text = String(text || '').trim()
   const warnings = []
   const shots = []
   // liked/commented/pinned: da KIEM LAI sau khi tai lai trang; posted: lan nay vua dang binh luan
+  // sent (tham so): lan chay truoc tool DA bam gui binh luan cho video nay -> khong thay thi cung khong dang lai (loi that
+  // 23-26/12/2026: dang trung 5 lan). onSent: goi ngay khi vua bam gui. out.sentBefore: khong dang vi da gui lan truoc
   // cannotPin: binh luan co nhung kenh khong ghim duoc (menu khong co Ghim / bam Ghim 2 lan khong an) -> video van tinh la xong
   const out = { id: videoId, liked: false, commented: false, pinned: false, posted: false, cannotPin: false, pinNote: '', warnings, shots, blocker: '' }
   const who = { name: String(channel.name || '').trim(), handle: String(channel.handle || '').trim(), ucId: String(channel.ucId || '') }
@@ -1291,7 +1299,11 @@ async function watchTasks(page, videoId, text, { urls, log = () => {}, onStep = 
   if (text) {
     mine = await step('Tìm bình luận của kênh', () => seekMine(page, text, who, { pages, log }))
     if (mine) log('info', 'Bình luận này của kênh đã có dưới video, không đăng lại.')
-    else {
+    else if (sent) {
+      log('info', 'Lần trước tool đã gửi bình luận cho video này nhưng giờ không thấy trên trang (YouTube có thể đang giữ lại, hoặc tiêu đề đã đổi): không đăng lại để khỏi trùng.')
+      Object.assign(out, { commented: true, sentBefore: true, cannotPin: !!pin })
+      text = ''
+    } else {
       await step('Đăng bình luận', async () => {
         await page.click(LABELS.addComment)
         await page.waitFor({ selector: SEL.editor })
@@ -1309,6 +1321,7 @@ async function watchTasks(page, videoId, text, { urls, log = () => {}, onStep = 
           return !!el && el.getAttribute('aria-disabled') !== 'true' && !el.hasAttribute('disabled')
         }, [submit], { what: 'nút "Bình luận" bật' })
         await page.click(submit)
+        await onSent()
         // cho binh luan moi hien ra VA dung ten kenh
         const r = await poll(page, async () => { const x = await scanThreads(page, text, who); return x.match || x.other ? x : null }, Math.max(page.timeout, 15000))
         if (!r) await warn('comment', 'binh-luan', 'Đã bấm "Bình luận" nhưng không thấy bình luận hiện ra dưới video.')
@@ -1389,7 +1402,7 @@ async function watchTasks(page, videoId, text, { urls, log = () => {}, onStep = 
     out.pinNote = pinNote(out.liked, out.commented) + (pinTry === 'verify' ? ' (YouTube cần xác minh kênh để ghim)' : '')
     log('info', `Kênh này chưa ghim được bình luận (${PIN_WHY[pinTry] || 'sau khi tải lại trang bình luận không được ghim'}): coi như xong, ghi chú "${out.pinNote}".`)
   }
-  log(out.warnings.length ? 'warn' : 'ok', `Trang xem video (đã kiểm lại): ${[like && `thích ${out.liked ? '✓' : '✗'}`, out.kept && 'bình luận + ghim ✓ (giữ bình luận ghim sẵn của kênh)', text && `bình luận ${out.commented ? '✓' : '✗'}`, text && pin && `ghim ${out.pinned ? '✓' : out.cannotPin ? '✗ (kênh không ghim được)' : '✗'}`].filter(Boolean).join(', ')}.`)
+  log(out.warnings.length ? 'warn' : 'ok', `Trang xem video (đã kiểm lại): ${[like && `thích ${out.liked ? '✓' : '✗'}`, out.kept && 'bình luận + ghim ✓ (giữ bình luận ghim sẵn của kênh)', out.sentBefore && 'bình luận: đã gửi lần trước, không đăng lại', text && `bình luận ${out.commented ? '✓' : '✗'}`, text && pin && `ghim ${out.pinned ? '✓' : out.cannotPin ? '✗ (kênh không ghim được)' : '✗'}`].filter(Boolean).join(', ')}.`)
   return out
 }
 

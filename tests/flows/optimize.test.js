@@ -1087,3 +1087,93 @@ module.exports.push(
     assert.equal(again.posted, false, 'khong dang lai')
   }],
 )
+
+// ---- 26/12/2026: "video da toi uu roi quet lai van lam lai, da binh luan roi van binh luan lai" ----
+const featureCtx = (page, urls, tmp, logs, saved = {}) => {
+  const path = require('path')
+  const state = { f: {} }
+  const ch = { key: UC, ucId: UC, name: 'Dark Bible Study', handle: '@DarkBibleStudy999' }
+  const ctx = {
+    state, push: () => {}, log: (l, m) => logs.push(`${l} ${m}`), logFile: (n) => path.join(tmp, n), urls,
+    store: { get settings() { return saved }, save: (p) => { saved = { ...saved, ...p } } }, refreshSettings: () => {},
+    stopped: () => false, resetStop: () => {},
+    accounts: { channels: () => [ch], find: (k) => (k === UC ? ch : null) },
+    withChannel: async (key, fn) => fn(page),
+  }
+  const f = require('../../src/features/optimize')(ctx)
+  f.start()
+  return { ctx, f, S: state.f.optimize, db: () => JSON.parse(fs.readFileSync(path.join(tmp, 'optimized.json'), 'utf8')) }
+}
+
+module.exports.push(
+  ['danh sach phat cua video nap cham ("Chọn" vai giay dau): khong tinh la thieu, khong mo hop thoai tich lai (nhat ky that 24-26/12)', async ({ page, urls, mock }) => {
+    await page.goto(`${urls.studio}/video/Prem0000001/edit`)
+    await page.eval(() => { OPT.save('opt-video-Prem0000001', { ...OPT.optimized(OPT.videoOf('Prem0000001')), desc: 'x' }); localStorage.setItem('opt-pllate', '2500') })
+    const r = await inspectVideo(page, 'Prem0000001', { ...KEEP, playlistAuto: 3 }, { urls })
+    assert.deepEqual(r.missing, [])
+    const o = await optimizeVideo(page, 'Prem0000001', { ...KEEP, playlistAuto: 3 }, { urls })
+    assert.deepEqual(o.changed, [])
+    assert.equal((await events(mock, 'pl-dialog')).length, 0, 'khong mo hop thoai danh sach phat')
+  }],
+
+  ['lan truoc da gui binh luan ma khong thay tren trang: KHONG gui them; bao ngay khi vua gui', async ({ page, urls, mock }) => {
+    await flags(page, urls, { 'opt-cmtlocal': true })
+    let sent = 0
+    const r = await commentAndPin(page, VID, TITLE, { urls, like: false, channel: CH, onSent: () => { sent++ } })
+    assert.deepEqual([r.posted, r.commented, sent], [true, false, 1])
+    const r2 = await commentAndPin(page, VID, TITLE, { urls, like: true, channel: CH, sent: true, onSent: () => { sent++ } })
+    assert.deepEqual([r2.posted, r2.commented, r2.sentBefore, r2.liked, sent], [false, true, true, true, 1])
+    assert.equal((await events(mock, 'comment')).length, 1, 'chi mot binh luan')
+  }],
+
+  ['tinh nang: YouTube giu binh luan -> quet lai nhieu lan van chi mot binh luan, lan sau tinh la xong; ban ghi 0.8.1 cung nhan ra', async ({ page, urls, mock, tmp }) => {
+    const logs = []
+    const { f, S, db } = featureCtx(page, urls, tmp, logs)
+    f.commands.optimize_template_save({ channelKey: UC, template: { ...KEEP, comment: '{tieu_de}', pin: true } })
+    await flags(page, urls, { 'opt-cmtlocal': true })
+    await f.commands.optimize_run({ channelKey: UC, ids: [VID] })
+    assert(db()[UC][VID].commentSent, 'nho da gui')
+    await f.commands.optimize_list({ channelKey: UC, limit: 5, optimize: true })
+    assert.equal(S.videos.find((v) => v.id === VID).status, 'done', JSON.stringify(S.videos.find((v) => v.id === VID)))
+    await f.commands.optimize_list({ channelKey: UC, limit: 5, optimize: true })
+    const mine = (await events(mock, 'comment')).filter((e) => e.text === TITLE)
+    assert.equal(mine.length, 1, logs.join('\n'))
+    // ban ghi cua 0.8.1: chi co canh bao "khong thay binh luan hien ra"
+    const ot = require('../../src/optimize-template')
+    assert(ot.commentSent({ commented: false, missing: ['bình luận', 'ghim'], warnings: ['Đã bấm "Bình luận" nhưng không thấy bình luận hiện ra dưới video.'] }))
+  }],
+
+  ['tinh nang: loi khong doi sau 2 lan -> quet bo qua (khong lam lai mai); "Quét lại" thi thu them', async ({ page, urls, tmp }) => {
+    const logs = []
+    const { f, S, db } = featureCtx(page, urls, tmp, logs)
+    page.timeout = 3000
+    f.commands.optimize_template_save({ channelKey: UC, template: { ...KEEP, location: 'Xứ Không Có Thật' } })
+    await page.goto(`${urls.studio}/video/${VID}/edit`)
+    // cac video khac da co vi tri: bai kiem chi con VID bi loi
+    await page.eval((ids) => { for (const id of ids) OPT.save('opt-video-' + id, { ...OPT.optimized(OPT.videoOf(id)), location: 'United States' }) }, ['Prem0000001', 'LostTribe01', 'NeverProp01', 'Maccabee001'])
+    const go = async () => { logs.length = 0; await f.commands.optimize_list({ channelKey: UC, limit: 5, optimize: true }); return S.videos.find((v) => v.id === VID) }
+    await go()
+    assert.equal(db()[UC][VID].tries, 1, JSON.stringify(db()[UC][VID]))
+    await go()
+    assert.equal(db()[UC][VID].tries, 2)
+    const v = await go()
+    assert.deepEqual([v.status, v.missing], ['done', []])
+    assert.match(v.note, /Đã thử 2 lần.*Quét lại/)
+    assert(!logs.some((l) => /tối ưu luôn/.test(l)), logs.join('\n'))
+    await f.commands.optimize_rescan({ channelKey: UC, id: VID })
+    assert.equal(S.videos.find((x) => x.id === VID).status, 'new')
+    assert.equal(db()[UC][VID].tries, 0)
+  }],
+
+  ['tinh nang: "Quét và tối ưu" xong thi bo khoi hang cho tu toi uu (nhat ky that 25/12: 4 phut sau lam lai)', async ({ page, urls, tmp }) => {
+    const logs = []
+    const { ctx, f, S } = featureCtx(page, urls, tmp, logs)
+    const t = { ...KEEP, remix: 'none', like: true, comment: '{tieu_de}' }
+    f.commands.optimize_template_save({ channelKey: UC, template: t })
+    ctx.afterUpload({ videoId: VID, title: TITLE, tpl: t, channelId: UC })
+    assert.equal(S.pending.length, 1)
+    await f.commands.optimize_list({ channelKey: UC, limit: 5, optimize: true })
+    assert.equal(S.pending.length, 0, logs.join('\n'))
+    assert.equal(await f.processPending(Date.now() + 16 * 60e3), 0)
+  }],
+)

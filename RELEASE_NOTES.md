@@ -1,3 +1,19 @@
+## YT Auto Studio 0.8.3
+
+> Bản này gồm cả các lỗi đã sửa ở 0.8.2 (đăng video, thẻ, bình luận có emoji). Nếu máy bạn vẫn đang ở 0.8.1 thì cài thẳng bản này.
+
+### Tối ưu video: không làm lại video đã xong
+- **Không đăng trùng bình luận nữa.** Tool ghi nhớ ngay khi vừa gửi bình luận cho một video; lần sau dù không thấy bình luận trên trang (YouTube giữ lại, đổi tiêu đề…) cũng không gửi thêm. Video bị trùng ở bản cũ cũng được nhận ra.
+- **Danh sách phát không bị tích lại mỗi lần quét.** Studio nạp danh sách phát của video chậm hơn phần còn lại của trang nên tool tưởng video chưa có danh sách nào. Nay tool chờ nạp xong rồi mới kết luận.
+- **Lỗi lặp lại y hệt 2 lần thì thôi:** tool ghi rõ còn cảnh báo gì và bỏ qua ở các lần quét sau, bấm "Quét lại" nếu muốn thử thêm. Video chưa công khai hoặc đang xử lý thì vẫn được làm tiếp khi sẵn sàng.
+- Video vừa tối ưu xong bằng "Quét và tối ưu" được bỏ khỏi hàng chờ tự tối ưu, không chạy lại lần nữa.
+
+### Đăng video
+- **"Hiện thêm" luôn được mở trước khi điền** thẻ, ngày quay, vị trí, phối lại… Hộp thoại tải lên lỡ bị đóng rồi mở lại (tool mở hay bạn tự mở) thì mục này bị thu gọn; nay tool kiểm trước từng mục và tự mở ra. Bấm hụt thì bấm lại.
+
+### Cập nhật
+- Có bản mới thì ghi rõ trong Nhật ký; tool kiểm tra lại mỗi 3 giờ thay vì chỉ lúc mở, và báo nếu không kiểm tra được.
+
 ## YT Auto Studio 0.8.2
 
 ### Đăng video: sửa lỗi không tự bấm tiếp được

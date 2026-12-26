@@ -328,15 +328,28 @@ function setUpdate(patch) {
   push()
 }
 
+let updateLogged = '' // moi ban moi / loi chi ghi nhat ky mot lan
 async function updateCheck() {
   setUpdate({ status: 'checking', error: '' })
+  const say = (key, lv, msg) => { if (updateLogged !== key) { updateLogged = key; log(lv, msg) } }
   try {
     release = await updater.check(net.fetch)
-    if (release) setUpdate({ status: 'available', latest: release.version, notes: release.notes })
-    else setUpdate({ status: 'none' })
+    if (release) {
+      setUpdate({ status: 'available', latest: release.version, notes: release.notes })
+      say(release.version, 'warn', `Đã có bản mới ${release.version} (máy đang dùng ${app.getVersion()}): vào trang Cập nhật để cài. Các lỗi đã sửa chỉ hết sau khi cài bản mới.`)
+    } else setUpdate({ status: 'none' })
   } catch (e) {
     setUpdate({ status: 'error', error: e.message })
+    say('error', 'warn', `Chưa kiểm tra được bản cập nhật (${e.message}): tool tự thử lại sau 30 phút.`)
   }
+}
+// Kiem lai moi 30 phut neu lan truoc loi, moi 3 gio neu dang dung ban moi nhat (tool thuong mo ca ngay)
+let updateAt = 0
+function updateTick() {
+  const st = state.update.status
+  if (busy || !['none', 'error'].includes(st) || Date.now() - updateAt < (st === 'error' ? 30 : 180) * 60e3) return
+  updateAt = Date.now()
+  updateCheck()
 }
 
 async function updateInstall() {
@@ -898,6 +911,6 @@ if (!app.requestSingleInstanceLock()) {
     setInterval(syncUploadChannels, 3000).unref()
     if (videoDir() || store.settings.root) runScan(true)
     setInterval(refreshStudio, 2000)
-    if (!process.env.YA_NO_UPDATE_CHECK) updateCheck()
+    if (!process.env.YA_NO_UPDATE_CHECK) { updateAt = Date.now(); updateCheck(); setInterval(updateTick, 60e3).unref() }
   }).catch(fatal)
 }

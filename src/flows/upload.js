@@ -370,8 +370,13 @@ async function upload(page, job, { urls, log = () => {}, onStep = () => {}, onPr
         }
       }
     }
-    // mo lai thi "Hien them" co the da thu gon
-    if (acted && phase === 'DETAILS' && moreOpen && !(await opt._t.opened(page))) await openMore(page).catch(() => {})
+    // Hop thoai mo lai (tool HOAC nguoi dung tu bam mo lai tu thanh tai len) thi "Hien them" bi thu gon: Ngay quay, The,
+    // Phoi lai... bien mat (loi that 23-25/12/2026). Kiem truoc MOI muc nang cao, khong chi khi tool tu mo lai.
+    if (phase === 'DETAILS' && moreOpen && !(await opt._t.opened(page))) {
+      log('info', 'Mục "Hiện thêm" đang bị thu gọn: tool mở lại rồi mới điền tiếp.')
+      await openMore(page).catch(() => {})
+      acted = true
+    }
     return acted
   }
   let moreOpen = false
@@ -691,7 +696,15 @@ async function upload(page, job, { urls, log = () => {}, onStep = () => {}, onPr
     })
 
     // ---- Hien them -> cac muc nang cao theo mau ----
-    const more = await soft('more', 'Hiện thêm', () => openMore(page))
+    // bam hut (trang dang ve lai / hop thoai vua bi dong): cho mot chut, mo lai hop thoai neu can roi bam them lan nua
+    const more = await soft('more', 'Hiện thêm', async () => {
+      try { await openMore(page) } catch (e) {
+        if (page.shouldStop()) throw e
+        await sleep(1500)
+        await ensureDialog()
+        await openMore(page)
+      }
+    })
     moreOpen = !!more
     if (more) {
       c.lang = (await page.has(inD(O.english))) ? 'en' : 'vi'

@@ -10,6 +10,7 @@ const fs = require('fs')
 const { listVideos, optimizeVideo, videoVisibility, inspectVideo, commentAndPin, pinNote } = require('../flows/optimize')
 const ot = require('../optimize-template')
 const { QUIET_MS } = require('../idle')
+const VERSION = require('../../package.json').version
 
 // Binh luan duoc tren trang xem: video cong khai / khong cong khai (rieng tu, len lich, cong chieu thi khong).
 // Nhan ca Studio tieng Viet lan tieng Anh (Public / Unlisted / Private / Scheduled / Premiere): xem ot.visibilityKind
@@ -109,11 +110,14 @@ module.exports = (ctx) => {
     try { writeDb(ot.markScanned(readDb(), key, v.id, { title: v.title, done: !missing.length })) } catch (e) { ctx.log('warn', `Không lưu được kết quả quét: ${e.message}`) }
   }
   // Lan truoc video da "Đã tối ưu" (old: video trong ket qua quet da luu) -> khong quet lai
-  const skipScan = (key, id, db, old) => ot.alreadyOptimized({ video: old || null, record: ot.optimizedRecord(db, key, id), scanned: ot.scannedRecord(db, key, id) })
+  // Da thu 2 lan lien tiep van dung cac loi cu (ot.isStuck): cung bo qua, "Quét lại" de thu them
+  const skipScan = (key, id, db, old) => ot.isStuck(ot.optimizedRecord(db, key, id), VERSION) || ot.alreadyOptimized({ video: old || null, record: ot.optimizedRecord(db, key, id), scanned: ot.scannedRecord(db, key, id) })
   // video bo qua: "Đã tối ưu" ngay, giu ghi chu "đã thích và bình luận - chưa ghim" (kenh khong ghim duoc)
   function skippedPatch(key, id, db) {
     const rec = ot.optimizedRecord(db, key, id) || {}
-    const note = [rec.cannotPin && rec.note, SKIP_NOTE].filter(Boolean).join(' · ')
+    const note = ot.isStuck(rec, VERSION)
+      ? `Đã thử ${rec.tries} lần vẫn còn cảnh báo cũ nên tool không làm lại nữa. Bấm "Quét lại" nếu muốn thử thêm.`
+      : [rec.cannotPin && rec.note, SKIP_NOTE].filter(Boolean).join(' · ')
     return { status: 'done', step: '', error: '', missing: [], unread: false, note }
   }
   // doc lan luot `list` cua kenh key; hop thoai xac minh danh tinh -> dung cac video con lai cua kenh nay
@@ -260,6 +264,8 @@ module.exports = (ctx) => {
     if (!v) return ctx.log('warn', 'Không rõ video cần quét lại.')
     S.busy = true
     ctx.resetStop()
+    const rec = ot.optimizedRecord(readDb(), key, v.id)
+    if (rec && rec.tries) writeDb(ot.markOptimized(readDb(), key, v.id, { ...rec, tries: 0, sig: '' }))
     Object.assign(v, { status: 'scan', step: 'Chờ đọc', error: '', note: '' })
     push()
     try {
@@ -288,6 +294,12 @@ module.exports = (ctx) => {
       if (ctx.stopped()) { setV(v.id, { status: 'new', step: '' }); continue }
       if (blocked) { setV(v.id, { status: 'error', step: '', error: blocked }); continue }
       const onStep = (step) => setV(v.id, { step })
+      let sentNow = false
+      // ghi NGAY khi vua bam gui binh luan: tat tool / loi giua chung thi lan sau van biet, khong dang trung
+      const onSent = () => {
+        sentNow = true
+        try { writeDb(ot.markOptimized(readDb(), key, v.id, { title: v.title, missing: WATCH, ...(prev || {}), commentSent: new Date().toISOString() })) } catch (e) { ctx.log('warn', `Không lưu được: ${e.message}`) }
+      }
       const base = v.tpl ? ot.normalizeTemplate(v.tpl) : chTpl
       const prev = (readDb()[key] || {})[v.id]
       // da quet: chi cac muc con thieu; video tool chua tung lam o trang xem video -> van thich / binh luan / ghim
@@ -324,7 +336,7 @@ module.exports = (ctx) => {
             // phan Studio da luu: loi o trang xem video chi la canh bao (chay lai se khong dang trung)
             try {
               const ch = channel(key) || {}
-              c = await commentAndPin(page, v.id, text, { urls: ctx.urls, log: ctx.log, onStep, like: tpl.like, pin: tpl.pin, channel: { name: ch.name || name, handle: ch.handle || '', ucId: ucOf(key) } })
+              c = await commentAndPin(page, v.id, text, { urls: ctx.urls, log: ctx.log, onStep, like: tpl.like, pin: tpl.pin, sent: ot.commentSent(prev), onSent, channel: { name: ch.name || name, handle: ch.handle || '', ucId: ucOf(key) } })
               warnings.push(...c.warnings)
             } catch (e) {
               if (ctx.stopped()) throw e
@@ -339,18 +351,23 @@ module.exports = (ctx) => {
         const kept = !c && prev ? prev : {}
         const cannotPin = c ? !!c.cannotPin : !!kept.cannotPin
         const liked = !!(c && c.liked) || (base.like && !tpl.like) // khong thich lai vi lan truoc da thich
-        const note = cannotPin ? (c ? pinNote(liked, !!c.commented) : kept.note || pinNote(liked, !!kept.commented)) : ''
+        const note = c && c.sentBefore ? 'bình luận đã gửi lần trước, giờ không thấy trên trang: không đăng lại' : cannotPin ? (c ? pinNote(liked, !!c.commented) : kept.note || pinNote(liked, !!kept.commented)) : ''
         const missing = [tpl.like && !(c && c.liked) && 'thích', text && !(c && c.commented) && 'bình luận', text && tpl.pin && !(c && c.pinned) && !cannotPin && 'ghim'].filter(Boolean)
         for (const w of warnings) if (!r.warnings.includes(w)) ctx.log('warn', `${r.title || v.title}: ${w}`)
         if (missing.length) {
           n.partial++
           ctx.log('warn', `${r.title || v.title}: chưa ${missing.join(', ')} được (đã kiểm lại trên trang xem video).`)
         }
-        if (note) ctx.log('ok', `${r.title || v.title}: ${note} (kênh không ghim được) - tính là đã tối ưu.`)
-        const did = c || { liked: !!kept.liked || liked, commented: !!kept.commented, pinned: !!kept.pinned }
-        writeDb(ot.markOptimized(readDb(), key, v.id, { title: r.title, changed: r.changed, liked: !!did.liked, commented: !!did.commented, pinned: !!did.pinned, cannotPin, note, missing, warnings }))
+        if (note) ctx.log('ok', `${r.title || v.title}: ${note} ${c && c.sentBefore ? '' : '(kênh không ghim được) '}- tính là đã tối ưu.`)
         // khong quet lai: muc con thieu = muc quet thay thieu ma toi uu chua doi duoc (chi khi co canh bao Studio)
         const left = [...(r.warnings.length ? (v.missing || []).filter((k) => !r.changed.includes(k) && !WATCH.includes(k)) : []), ...missing]
+        const did = c || { liked: !!kept.liked || liked, commented: !!kept.commented, pinned: !!kept.pinned }
+        writeDb(ot.markOptimized(readDb(), key, v.id, { title: r.title, changed: r.changed, liked: !!did.liked, commented: !!did.commented, pinned: !!did.pinned, cannotPin, note, missing, warnings, ...(sentNow || ot.commentSent(prev) ? { commentSent: (!sentNow && prev.commentSent) || new Date().toISOString() } : {}), ...ot.countTries(prev, { left, warnings, version: VERSION }) }))
+        // da toi uu xong bang "Quét và tối ưu" thi bo khoi hang cho tu toi uu (nhat ky that 25/12/2026: 4 phut sau lam lai)
+        if (!v.tpl && !left.length && readPending().some((x) => x.id === v.id)) {
+          writePending(readPending().filter((x) => x.id !== v.id))
+          ctx.log('info', `${r.title || v.title}: đã tối ưu xong nên bỏ khỏi hàng chờ tự tối ưu.`)
+        }
         setV(v.id, { status: left.length ? 'new' : 'done', step: '', title: r.title || v.title, warnings, missing: left, unread: false, note })
         n.ok++
       } catch (e) {

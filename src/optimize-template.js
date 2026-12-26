@@ -346,6 +346,22 @@ const optimizedRecord = (db, channelKey, videoId) => (db && channelKey !== SCANN
 // da doc duoc. Ghi chu "đã thích và bình luận - chưa ghim" (kenh khong ghim duoc) van tinh la da toi uu.
 const isDoneRow = (v) => !!(v && v.status === 'done' && !(v.missing || []).length && !(v.warnings || []).length && !v.unread)
 
+// Dem so lan toi uu lien tiep gap DUNG cac loi cu (`left`: muc con thieu, `warnings`), de khong lam lai mai mot video ma ket
+// qua khong doi. Loi tu het (video chua cong khai, dang xu ly, chua dang nhap, sai kenh, xac minh, mang) thi khong dem.
+// version: ban tool; len ban moi thi dem lai tu dau (ban moi co the da sua duoc loi do).
+const PASSING_RE = /^Video đang "|đang tải lên|xử lý|đang khoá|đăng nhập|Đang bình luận bằng kênh|xác minh danh tính|Không kiểm lại được|chưa thích \/ bình luận được/i
+const STUCK_TRIES = 2
+function countTries(prev, { left = [], warnings = [], version = '' } = {}) {
+  if ((!left.length && !warnings.length) || warnings.some((w) => PASSING_RE.test(w))) return { tries: 0, sig: '', version }
+  const sig = [...left, ...warnings.map((w) => String(w).split(':')[0])].sort().join('|')
+  return { tries: prev && prev.sig === sig && prev.version === version ? (prev.tries || 1) + 1 : 1, sig, version }
+}
+const isStuck = (record, version = '') => !!(record && record.tries >= STUCK_TRIES && record.version === version)
+
+// Tool da tung gui binh luan cho video nay chua (ke ca lan gui ma khong thay hien ra; ban <= 0.8.2 chi co canh bao)
+const commentSent = (record) => !!(record && (record.commentSent || record.commented
+  || (record.warnings || []).some((w) => /^Đã bấm "Bình luận" nhưng không thấy|^Đã đăng bình luận nhưng tải lại|^Bình luận hiện dưới tên/.test(w))))
+
 // Lan truoc video da "Đã tối ưu" -> quet bo qua (khong mo trang Chi tiet nua).
 //   video: video trong ket qua quet da luu (optimize-scan.json) hoac null; record: ban ghi toi uu (optimized.json);
 //   scanned: ket qua quet da luu (markScanned). Ban ghi toi uu / quet: lay ban moi nhat (theo at).
@@ -415,5 +431,5 @@ module.exports = {
   CATEGORY_NAMES, CATEGORY_NAMES_EN, STUDIO_LANGUAGES, LANGUAGE_EN, optionNames, calendarMonthLabels, parseMonthLabel, visibilityKind, canCommentVisibility, COMMENT_VARS, defaultTemplate, normalizeTemplate, templateFor, setTemplate,
   keepAll, afterUploadTemplate, missingTemplate, studioFields, WATCH_KEYS, refreshPending, API_PRESET_FIELDS, migrateApiPreset, presetSeed,
   renderComment, tagsToAdd, tagLength, fmtStudioDate, parseStudioDate, recordingDateFor, touchedFields, markOptimized, isOptimized, compareFields,
-  SCANNED_KEY, markScanned, scannedRecord, optimizedRecord, isDoneRow, alreadyOptimized,
+  SCANNED_KEY, markScanned, scannedRecord, optimizedRecord, isDoneRow, alreadyOptimized, countTries, isStuck, commentSent,
 }

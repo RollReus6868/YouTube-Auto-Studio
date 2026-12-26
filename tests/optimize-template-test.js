@@ -249,6 +249,20 @@ test('quet: bo qua video lan truoc da "Đã tối ưu" (the xanh)', () => {
   assert.equal(ot.isDoneRow({ ...done, note: 'x' }), true)
 })
 
+test('dem lan thu: loi khong doi 2 lan -> dung lam lai; loi tu het / ban moi -> khong dem', () => {
+  const w = ['Bỏ qua mục "Vị trí": Quá 8 giây…']
+  let r = ot.countTries(null, { left: ['location'], warnings: w, version: '1' })
+  assert.equal(r.tries, 1); assert(!ot.isStuck(r, '1'))
+  r = ot.countTries(r, { left: ['location'], warnings: ['Bỏ qua mục "Vị trí": Quá 20 giây…'], version: '1' })
+  assert.equal(r.tries, 2); assert(ot.isStuck(r, '1')); assert(!ot.isStuck(r, '2'), 'len ban moi: thu lai')
+  assert.equal(ot.countTries(r, { left: ['tags'], warnings: ['Bỏ qua mục "Thẻ": x'], version: '1' }).tries, 1, 'loi khac')
+  assert.equal(ot.countTries(r, { version: '1' }).tries, 0)
+  for (const x of ['Video đang "Đã lên lịch" nên chưa thích / bình luận được. Tối ưu lại khi video đã công khai.', 'Video đang tải lên / xử lý: Studio chưa cho đổi', 'Đang bình luận bằng kênh "A", không phải kênh "B"', 'YouTube (www.youtube.com) chưa đăng nhập trong cửa sổ chạy ngầm']) {
+    assert.equal(ot.countTries(r, { left: ['bình luận'], warnings: [x], version: '1' }).tries, 0, x)
+  }
+  assert(!ot.commentSent(null) && !ot.commentSent({ missing: ['bình luận'], warnings: ['Video đang "Đã lên lịch"'] }) && ot.commentSent({ commentSent: 'x' }))
+})
+
 test('mau tai len: tuy chon tu toi uu sau khi dang', () => {
   const p = md.normalizePreset({ name: 'Cũ', id: 'x' })
   assert.equal(p.optimizeAfterUpload, false, 'preset cu -> tat')

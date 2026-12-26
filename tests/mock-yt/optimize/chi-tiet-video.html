@@ -200,9 +200,13 @@ function right() {
     ${link('subtitles-editor-link', 'Phụ đề')}${link('endscreen-editor-link', 'Màn hình kết thúc').replace(PROCESSING ? 'role="button"' : '@@', 'role="button" disabled').replace(PROCESSING ? '<ytcp-dropdown-trigger' : '@@', '<ytcp-dropdown-trigger disabled')}${link('info-cards-editor-link', 'Thẻ')}${link('quiz-editor-link', 'Câu đố vui')}`
 }
 
+// 'opt-pllate' = ms: danh sach phat cua video nap cham, truoc do o hien "Chọn" va hop thoai chua tich gi (that 24-26/12/2026)
+const PL_LATE = Number(localStorage.getItem('opt-pllate') || 0)
+const plsNow = () => (performance.now() < PL_LATE && !W.plTouched ? [] : W.playlists)
+if (PL_LATE) setTimeout(() => paint(), PL_LATE + 20)
 function paint() {
   const pl = $('#pl-trigger .dropdown-trigger-text')
-  if (pl) pl.textContent = !W.playlists.length ? 'Chọn' : W.playlists.length === 1 ? (OPT.playlists.find((p) => p.id === W.playlists[0]) || { name: W.playlists[0] }).name : `${W.playlists.length} danh sách phát`
+  if (pl) pl.textContent = !plsNow().length ? 'Chọn' : W.playlists.length === 1 ? (OPT.playlists.find((p) => p.id === W.playlists[0]) || { name: W.playlists[0] }).name : `${W.playlists.length} danh sách phát`
   if (!$('#paid-promotion')) return
   for (const g of document.querySelectorAll('tp-yt-paper-radio-group[data-k]')) for (const r of g.children) r.setAttribute('aria-checked', String(W[g.dataset.k] === r.dataset.v))
   for (const s of document.querySelectorAll('[data-opts]')) s.querySelector('.dropdown-trigger-text').textContent = W[s.dataset.k] !== undefined ? W[s.dataset.k] : JSON.parse(s.dataset.opts)[0]
@@ -222,12 +226,13 @@ function playlistRows(el, sel) {
   el.innerHTML = PLS.map((p, i) => `<li class="row"><label id="checkbox-item-${i}">${OPT.checkbox(`checkbox-${i}`, '', sel.has(p.id)).replace('<ytcp-checkbox-lit', `<ytcp-checkbox-lit test-id="${p.id}"`).replace(/aria-label="[^"]*"/, 'aria-label=""')}<span id="checkbox-label-${i}" class="checkbox-label"><span class="label label-text">${esc(p.name)}</span></span></label>${p.podcast ? '<ytcp-badge class="badge"><div class="container"><div class="label">Podcast</div></div></ytcp-badge>' : ''}</li>`).join('')
 }
 function playlistDialog() {
-  const sel = new Set(W.playlists)
+  const sel = new Set(plsNow())
   const d = document.createElement('ytcp-playlist-dialog')
   d.innerHTML = `<tp-yt-paper-dialog id="dialog" role="dialog" aria-label="Chọn danh sách phát"><ytcp-checkbox-group id="playlists-list"><ul>
     ${(localStorage.getItem('opt-plslow') ? [] : PLS).map((p, i) => `<li class="row"><label id="checkbox-item-${i}">${OPT.checkbox(`checkbox-${i}`, '', sel.has(p.id)).replace('<ytcp-checkbox-lit', `<ytcp-checkbox-lit test-id="${p.id}"`).replace(/aria-label="[^"]*"/, 'aria-label=""')}<span id="checkbox-label-${i}" class="checkbox-label"><span class="label label-text">${esc(p.name)}</span></span></label>${p.podcast ? '<ytcp-badge class="badge"><div class="container"><div class="label">Podcast</div></div></ytcp-badge>' : ''}</li>`).join('')}
     </ul></ytcp-checkbox-group><div class="action-buttons">${OPT.button('', 'Danh sách phát mới', { cls: 'new-playlist-button' })}<span hidden>${OPT.button('', 'Lưu', { disabled: true, cls: 'save-button' })}</span>${OPT.button('', 'Xong', { cls: 'done-button' })}</div></tp-yt-paper-dialog>`
   const bg = document.createElement('tp-yt-iron-overlay-backdrop'); bg.className = 'backdrop'
+  if (PL_LATE) OPT.log({ type: 'pl-dialog' })
   d.addEventListener('click', (e) => {
     const lab = e.target.closest('li.row label')
     if (lab) { e.preventDefault(); const cb = lab.querySelector('#checkbox'); cb.setAttribute('aria-checked', String(cb.getAttribute('aria-checked') !== 'true')) }

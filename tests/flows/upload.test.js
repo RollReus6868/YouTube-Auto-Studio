@@ -382,6 +382,20 @@ module.exports = [
     assert.match(r.warnings[0], /mở lại để làm tiếp/)
   }],
 
+  ['hop thoai bi dong roi NGUOI DUNG tu mo lai: "Hiện thêm" bi thu gon -> tool mo ra lam tiep (loi that 23-25/12: khong thay Ngay quay)', async (ctx) => {
+    const f = files(ctx.tmp)
+    await flags(ctx, { slow: true, nocheckwarn: true, reopenless: true })
+    const uc = await login(ctx)
+    const p = run(ctx, JOB(f, { uc, thumbnail: null, template: { ...keepAll(), tagsMode: 'title', recordingDate: 'today', remix: 'none', comments: 'off' } })).p
+    const t = setInterval(() => { ctx.page.eval(() => { if (!window.__done5 && document.querySelectorAll('ytcp-uploads-dialog ytcp-chip').length > 1) { window.__done5 = 1; window.__park(); document.querySelector('ytcp-multi-progress-monitor #progress-list li > button').click() } }).catch(() => {}) }, 100)
+    const r = await p.finally(() => clearInterval(t))
+    const [u] = await uploads(ctx.mock)
+    assert(ctx.mock.events.some((e) => e.type === 'upload-reopened'), 'bai kiem da dong va mo lai')
+    assert(ctx.logs.some((l) => /"Hiện thêm" đang bị thu gọn/.test(l)), ctx.logs.join('\n'))
+    assert(u.recDate && /Không cho phép phối lại|Don/i.test(u.remix) && /Tắt|Off/.test(u.comments), JSON.stringify(u))
+    assert.deepEqual(r.warnings, [], ctx.logs.join('\n'))
+  }],
+
   ['nguoi dung lo bam sang buoc khac khi tool dang dien Chi tiet -> quay ve Chi tiet lam tiep', async (ctx) => {
     const f = files(ctx.tmp)
     await flags(ctx, { slow: true, nocheckwarn: true })
